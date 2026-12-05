@@ -18,6 +18,7 @@ import { buildCockpit, drawCockpit } from './cockpit.ts'
 import { log } from './log.ts'
 import { createMuseumRoom } from './museum-room.ts'
 import { createChurchRoom } from './church-room.ts'
+import { createLibraryRoom } from './library-room.ts'
 
 const worldLog = log.child('world')
 const footLog = log.child('foot')
@@ -2092,13 +2093,101 @@ function foArbour(a, f, z) {
   return 0
 }
 
-// The chapel, the temple, the museum, the church and the fountain are built the same way, at three levels of detail, far to near.
+// ── The library: one on the map, inland of the bay where the church and the villas stand, a palazzo of two
+// storeys in the Renaissance manner. Limestone, a portico of four columns under a pediment, arched windows
+// on the ground floor and rectangular ones above, a balustrade along the roof, steps up to a wood door.
+// About 18 across and 13 tall. libraryAt(a, f, z) as chapelAt: across, forward (the door is at +f), up.
+// Inside it is one hall (library-room.ts), entered by its door.
+const LB_W = 9
+const LB_BACK = 6
+const LB_FACE = 5.15
+const LB_TOP = 13.2
+const LB_COLS = [-3.35, -1.12, 1.12, 3.35]
+const LB_COL_F = 6.55
+const LB_DOOR_F = 8.35
+function libStep(f) {
+  if (f <= 6.4) return 0.62
+  if (f <= 7.25) return 0.36
+  if (f <= 8.1) return 0.16
+  return 0
+}
+/** an opening in the front wall: a material, or 0 where it is cut back, or −1 where the wall is solid */
+function libFrontOpen(a, A, f, z) {
+  if (f < LB_FACE - 0.45) return -1
+  if (A < 1.2 && z > 0.45 && z < 4.25) {
+    const over = z > 3.25 && A * A + (z - 3.25) ** 2 > 0.95
+    if (!over) return f > LB_FACE - 0.12 ? YM_WOOD : 0
+  }
+  const bay = Math.abs(A - 6.6)
+  if (bay < 1.05 && z > 1.2 && z < 4.35) {
+    const inArch = z < 3.2 ? bay < 0.72 : bay * bay + (z - 3.2) ** 2 < 0.72 ** 2
+    if (inArch) return f > LB_FACE - 0.16 ? YM_WINDOW : 0
+  }
+  if (z > 6.2 && z < 8.65 && (bay < 0.72 || (A > 0.6 && A < 2.35))) return f > LB_FACE - 0.16 ? YM_WINDOW : 0
+  return -1
+}
+function libPortico(a, f, z) {
+  const A = Math.abs(a)
+  for (const ac of LB_COLS) {
+    const r = Math.hypot(a - ac, f - LB_COL_F)
+    if (z < 1.15 && r < 0.52) return YM_TRAV
+    if (z < 8.6 && r < 0.34) return YM_TRAV
+    if (z < 9.25 && r < 0.5) return YM_TRAV
+  }
+  if (z >= 9.2 && z < 10.05 && A <= 4.6 && f >= LB_FACE + 0.1 && f <= 7.25) return YM_TRAV
+  if (A <= 4.55 && f >= 6.45 && f <= 7.25 && z >= 10.0) {
+    const top = 12.7 - A * (2.55 / 4.55)
+    if (z < top) return A < 3.6 && z < top - 0.35 && f < 6.95 ? YM_LIME : YM_TRAV
+  }
+  if (A <= 4.3 && f >= 5.4 && f < 6.5 && z >= 10.0) {
+    const top = 12.4 - A * (2.3 / 4.3)
+    if (Math.abs(z - top) < 0.28) return tileAt(a + f)
+  }
+  return 0
+}
+function libBlock(a, A, f, z) {
+  const front = libFrontOpen(a, A, f, z)
+  if (front >= 0) return front
+  // windows along the sides
+  if (A > LB_W - 0.5) {
+    const u = f - Math.round(f / 3.2) * 3.2
+    if (Math.abs(u) < 0.7 && f > -4.5 && f < 3.5 && z > 1.3 && z < 4.1) return A > LB_W - 0.16 ? YM_WINDOW : 0
+    if (Math.abs(u) < 0.6 && f > -4.5 && f < 3.5 && z > 6.3 && z < 8.5) return A > LB_W - 0.16 ? YM_WINDOW : 0
+  }
+  if (z >= 9.55 && z < 10.2 && (A > LB_W - 0.55 || f > LB_FACE - 0.45 || f < -LB_BACK + 0.45)) return YM_TRAV
+  if (z >= 10.15 && A > 4.7 && A < 8.75 && f > 4.55 && f < 5.45 && z < 11.25) {
+    const post = Math.abs(a / 0.75 - Math.round(a / 0.75)) < 0.14
+    if (z > 10.95 || z < 10.35 || post) return YM_TRAV
+    return 0
+  }
+  if (z >= 10.05) {
+    const skin = 10.2 + (LB_W - A) * 0.07
+    if (z < skin + 0.22 && f > -LB_BACK + 0.4 && f < LB_FACE - 0.2) return tileAt(a * 2 + f)
+    return 0
+  }
+  if (A > LB_W - 0.55 || f < -LB_BACK + 0.4) return (Math.floor(z / 0.7) & 1) ? YM_TRAV : YM_LIME
+  return YM_LIME
+}
+function libraryAt(a, f, z) {
+  const A = Math.abs(a)
+  if (A > LB_W + 0.45 || f < -LB_BACK - 0.3 || f > 8.7 || z > LB_TOP) return 0
+  if (A <= 4.6 && f > LB_FACE && z < libStep(f)) return YM_TRAV
+  if (f > LB_FACE && f < 7.4 && A < 4.8 && z >= libStep(f)) {
+    const k = libPortico(a, f, z)
+    if (k) return k
+  }
+  if (f > LB_FACE + 0.2 || A > LB_W || f < -LB_BACK) return 0
+  return libBlock(a, A, f, z)
+}
+
+// The chapel, the temple, the museum, the church, the library and the fountain are built the same way, at three levels of detail, far to near.
 const MON_LOD = [0.5, 0.25, 0.125]
 const MONUMENTS = {
   chapel: { at: chapelAt, side: 6.1, back: 6.1, fore: 7.1, top: CH_TOP, reach: 15, mid: 9, models: [], build: null },
   temple: { at: templeAt, side: 5.1, back: 1.8, fore: 2.1, top: TP_TOP, reach: 8, mid: 5.5, models: [], build: null },
   museum: { at: museumAt, side: 14.5, back: 7.5, fore: 9.1, top: MU_TOP, reach: 17, mid: 6, models: [], build: null },
   church: { at: churchAt, side: 8.3, back: 16, fore: 15.8, top: CU_TOP, reach: 28, mid: 12, models: [], build: null },
+  library: { at: libraryAt, side: LB_W + 0.5, back: LB_BACK + 0.4, fore: 8.8, top: LB_TOP, reach: 18, mid: 6, models: [], build: null },
   fountain: { at: fountainAt, side: FO_BALL + 0.9, back: -FO_HOOPS[0] + 0.3, fore: FO_BALL + 0.9, top: FO_TOP, reach: 16, mid: 3, models: [], build: null },
 }
 /**
@@ -2478,8 +2567,8 @@ export function createScene(initial) {
   const birds = []
   // what a cell is part of, so one layout never runs over another:
   // 1 a house and its yard · 2 a villa garden · 3 a lakeside terrace, promenade, path or the chapel's
-  // garden, the temple's lawn, the museum's grounds, the church's square and the fountain's garden · 4 a
-  // monument: the chapel, the temple, the museum, the church or the fountain
+  // garden, the temple's lawn, the museum's grounds, the church's square, the library's court and the fountain's garden · 4 a
+  // monument: the chapel, the temple, the museum, the church, the library or the fountain
   const parkMap = new Uint8Array(N * N)
   // the chapel and the temple: the middle of each, its floor and the way it faces (null if none would
   // fit), and how high they stand over each cell of their footprints, for the plane, the bombs and the camera
@@ -2487,6 +2576,7 @@ export function createScene(initial) {
   let temple = null
   let museum = null
   let church = null
+  let library = null
   let lakeFountain = null
   const monumentTop = new Map()
   let gardenN = 0
@@ -2632,6 +2722,7 @@ export function createScene(initial) {
     placeMuseum()
     placeChurch()
     placeFountain()
+    placeLibrary()
     placeLamps()
     placeBoats(rnd)
     placeLife(rnd)
@@ -2654,6 +2745,7 @@ export function createScene(initial) {
       temple: temple ? [temple.x | 0, temple.y | 0] : null,
       museum: museum ? [museum.x | 0, museum.y | 0] : null,
       church: church ? [church.x | 0, church.y | 0] : null,
+      library: library ? [library.x | 0, library.y | 0] : null,
       fountain: lakeFountain ? [lakeFountain.x | 0, lakeFountain.y | 0] : null,
       props: props.length,
       flowers: flowerN,
@@ -4581,6 +4673,149 @@ export function createScene(initial) {
     return { base, ends }
   }
 
+  // The library: inland of the bay the church shares with the nearby villas, up the hill from the middle of
+  // that shore, far enough that the water stays well clear of its grounds. Its door faces back down toward the
+  // water. A lawn before the steps, one small marble figure, a Roman urn either side of the way in, cypresses
+  // down the sides, and a gravel path on to the nearest villa.
+  function placeLibrary() {
+    library = null
+    let ox = church ? church.x : spawnX
+    let oy = church ? church.y : spawnY
+    if (church) {
+      let dx = 0
+      let dy = 0
+      let n = 0
+      for (const h of houses) {
+        if (!isVilla(h)) continue
+        const [hx, hy] = mid(h)
+        if (Math.hypot(wrapDelta(hx, church.x), wrapDelta(hy, church.y)) > 280) continue
+        dx += wrapDelta(hx, church.x)
+        dy += wrapDelta(hy, church.y)
+        n++
+      }
+      ox = church.x + dx / (n + 1)
+      oy = church.y + dy / (n + 1)
+    }
+    // which way the nearest water lies, and how far
+    const shoreOf = (x, y, reach) => {
+      let best = null
+      for (let k = 0; k < 4; k++) {
+        const ex = k === 0 ? 1 : k === 1 ? -1 : 0
+        const ey = k === 2 ? 1 : k === 3 ? -1 : 0
+        for (let d = 4; d <= reach; d += 4) {
+          if (matAt(x + ex * d, y + ey * d) < 4) {
+            if (!best || d < best.d) best = { ex, ey, d }
+            break
+          }
+        }
+      }
+      return best
+    }
+    // the middle of the bay can fall in the water; step from there toward the church until it is land
+    if (church && matAt(ox, oy) < 4) {
+      const sx = Math.sign(wrapDelta(church.x, ox)) || 1
+      const sy = Math.sign(wrapDelta(church.y, oy)) || 0
+      for (let i = 0; i < 80 && matAt(ox, oy) < 4; i++) { ox += sx; oy += sy }
+    }
+    const water = shoreOf(ox, oy, 260)
+    if (!water) {
+      worldLog.warn('no shore for the library')
+      return
+    }
+    const isLib = footprint(libraryAt, -LB_W, LB_W, -LB_BACK, 9)
+    let best = null
+    let bestScore = -1e9
+    for (let back = 20; back <= 140; back += 6) {
+      for (let side = -60; side <= 60; side += 10) {
+        const cx = Math.round(ox - water.ex * back + water.ey * side) & NM
+        const cy = Math.round(oy - water.ey * back - water.ex * side) & NM
+        const here = shoreOf(cx, cy, 160)
+        // up the grass above the bay, not on the beach and not up on the rock
+        if (!here || here.d < 48 || here.d > 100) continue
+        const gm = matAt(cx, cy)
+        if (gm < 6 || (gm > 8 && !isTree(gm))) continue
+        const yaw = Math.atan2(here.ex, -here.ey)
+        const site = librarySite(cx, cy, yaw)
+        if (!site) continue
+        const score = here.d * 2 - Math.abs(side) * 0.25
+        if (score <= bestScore) continue
+        bestScore = score
+        best = { cx, cy, yaw, base: site.base, shore: here.d }
+      }
+    }
+    if (!best) {
+      worldLog.warn('no room for the library')
+      return
+    }
+    const { cx, cy, yaw, base, shore } = best
+    const cell = turned(cx, cy, yaw)
+    const M = MONUMENTS.library
+    for (let f = -10; f <= 18; f++) {
+      for (let a = -12; a <= 12; a++) {
+        const o = cell(a, f)
+        if (isLib(a, f)) { monumentCell(o, base, M, a, f); continue }
+        heightMap[o] = floorMap[o] = base
+        parkMap[o] = 3
+        matMap[o] = M_LAWN
+      }
+    }
+    const c = Math.round(Math.cos(yaw))
+    const s = Math.round(Math.sin(yaw))
+    const at = (a, f) => [cx + 0.5 + a * c + f * s, cy + 0.5 + a * s - f * c]
+    // one small figure on the lawn, looking back at the door, and a Roman urn either side of the way in
+    {
+      const o = cell(0, 15)
+      matMap[o] = M_PLINTH
+      heightMap[o] = floorMap[o] = base + 1
+      const [x, y] = at(0, 15)
+      props.push({ kind: 0, x, y, z: base + 1, yaw: yaw + Math.PI, alive: true })
+    }
+    for (const a of [-7, 7]) {
+      const [x, y] = at(a, 11)
+      props.push({ kind: P_POT, x, y, z: base, yaw, alive: true })
+    }
+    for (const a of [-12, 12]) {
+      for (let f = -6; f <= 14; f += 6) {
+        const o = cell(a, f)
+        if (matMap[o] !== M_LAWN) continue
+        matMap[o] = 34
+        heightMap[o] = base + 10
+      }
+    }
+    clearRound(cell, -12, 12, -10, 18, CLEARING)
+    const near = nearestVilla(cx, cy)
+    const [px, py] = at(0, -11)
+    const pathN = near ? gravelPath(Math.floor(px), Math.floor(py), near[0], near[1], base, PATH_CLEAR) : 0
+    library = { x: cx + 0.5, y: cy + 0.5, z: base, yaw }
+    monumentModel(M, 0)
+    monumentModel(M, 1)
+    worldLog.info('library', {
+      at: [cx, cy], shore, path: pathN,
+      fromChurch: church ? Math.round(Math.hypot(wrapDelta(church.x, cx), wrapDelta(church.y, cy))) : null,
+    })
+  }
+  /** the floor the library would stand on at (cx, cy), its door towards yaw; null if the ground will not do */
+  function librarySite(cx, cy, yaw) {
+    const cell = turned(cx, cy, yaw)
+    const base = commonFloor(cell, -6, 6, -4, 12)
+    if (base < 2) return null
+    const taken = [chapel, temple, museum, church, lakeFountain].filter(Boolean)
+    if (taken.some((m) => wrapDelta(m.x, cx) ** 2 + wrapDelta(m.y, cy) ** 2 < 64 * 64)) return null
+    for (const h of houses) {
+      const [hx, hy] = mid(h)
+      if (wrapDelta(hx, cx) ** 2 + wrapDelta(hy, cy) ** 2 < 22 * 22) return null
+    }
+    for (let f = -10; f <= 18; f++) {
+      for (let a = -12; a <= 12; a++) {
+        const o = cell(a, f)
+        const m = matMap[o]
+        if (m < 4 || parkMap[o] || houseMap[o] || isPeak(m) || m === 25 || m === 26) return null
+        if (Math.abs(floorMap[o] - base) > 10) return null
+      }
+    }
+    return { base }
+  }
+
   // The lakeside fountain (fountainAt): one on the map, in a public garden of its own on a shore well away
   // from the church, near villas and the start. A box hedge round three sides of a clipped lawn, open to the
   // lake on the fourth, where a low stone parapet runs along the water with a gravel walk inside it; the
@@ -5040,6 +5275,7 @@ export function createScene(initial) {
   // inside the museum: the man walks its gallery, drawn by its own renderer (museum-room.ts)
   const room = createMuseumRoom()
   const churchRoom = createChurchRoom()
+  const libraryRoom = createLibraryRoom()
   let roomNow = room // the one he is in, while indoors
   let indoors = false
   let onFoot = false
@@ -6069,6 +6305,7 @@ export function createScene(initial) {
     if (indoors) {
       if (roomNow.step(dt, walkTurn, walkMove, walkSide)) {
         if (roomNow === churchRoom) leaveChurch()
+        else if (roomNow === libraryRoom) leaveLibrary()
         else leaveMuseum()
       }
       return
@@ -6123,6 +6360,10 @@ export function createScene(initial) {
       }
       if (atChurchDoor(nx, ny)) {
         enterChurch()
+        return
+      }
+      if (atLibraryDoor(nx, ny)) {
+        enterLibrary()
         return
       }
       if (canStep(walker.x, walker.y, nx, ny)) {
@@ -6202,6 +6443,42 @@ export function createScene(initial) {
     walker.yaw = church.yaw
     walker.z = walkFloor(walker.x, walker.y)
     footLog.info('out of the church')
+  }
+
+  /** (x, y) in the library's own across and forward (the door is at +f) */
+  function libraryLocal(x, y) {
+    const c = Math.round(Math.cos(library.yaw))
+    const s = Math.round(Math.sin(library.yaw))
+    const dx = wrapDelta(x, library.x)
+    const dy = wrapDelta(y, library.y)
+    return [dx * c + dy * s, dx * s - dy * c]
+  }
+  /** a step to (x, y) goes up the library's steps and in at the door */
+  function atLibraryDoor(x, y) {
+    if (!library) return false
+    const [a, f] = libraryLocal(x, y)
+    return Math.abs(a) <= 1.5 && f > LB_FACE + 0.2 && f < LB_DOOR_F
+  }
+  function enterLibrary() {
+    indoors = true
+    roomNow = libraryRoom
+    benchEnd()
+    libraryRoom.enter()
+    footLog.info('into the library')
+  }
+  /** out through the door: on the court at the foot of the steps, facing away from them */
+  function leaveLibrary() {
+    indoors = false
+    roomNow = room
+    if (!library) return
+    const c = Math.round(Math.cos(library.yaw))
+    const s = Math.round(Math.sin(library.yaw))
+    const f = 10.5
+    walker.x = wrapPos(library.x + f * s)
+    walker.y = wrapPos(library.y - f * c)
+    walker.yaw = library.yaw
+    walker.z = walkFloor(walker.x, walker.y)
+    footLog.info('out of the library')
   }
 
   // How far the water runs from (x, y) along a heading, checking the bow line and, close in, the beam.
@@ -8728,6 +9005,7 @@ export function createScene(initial) {
     if (temple) drawMonument(temple, MONUMENTS.temple)
     if (museum) drawMonument(museum, MONUMENTS.museum)
     if (church) drawMonument(church, MONUMENTS.church)
+    if (library) drawMonument(library, MONUMENTS.library)
     if (lakeFountain) {
       drawMonument(lakeFountain, MONUMENTS.fountain)
       drawFountainJets(lakeFountain)
@@ -9581,8 +9859,13 @@ export function createScene(initial) {
     get onFoot() { return onFoot },
     /** walking the gallery inside the museum */
     get indoors() { return onFoot && indoors },
-    /** which building he is inside, while indoors: 'museum' or 'church' */
-    get indoorsAt() { return onFoot && indoors ? (roomNow === churchRoom ? 'church' : 'museum') : null },
+    /** which building he is inside, while indoors: 'museum', 'church' or 'library' */
+    get indoorsAt() {
+      if (!onFoot || !indoors) return null
+      if (roomNow === churchRoom) return 'church'
+      if (roomNow === libraryRoom) return 'library'
+      return 'museum'
+    },
     get aboard() { return aboard >= 0 },
     get footView() { return footView === 1 ? 'first' : 'above' },
     /** the boat you are in is under way */
