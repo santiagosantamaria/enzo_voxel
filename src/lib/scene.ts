@@ -4675,8 +4675,8 @@ export function createScene(initial) {
 
   // The library: inland of the bay the church shares with the nearby villas, up the hill from the middle of
   // that shore, far enough that the water stays well clear of its grounds. Its door faces back down toward the
-  // water. A lawn before the steps, one small marble figure, a Roman urn either side of the way in, cypresses
-  // down the sides, and a gravel path on to the nearest villa.
+  // water. Open grass all round it, as the hills have, a Roman urn either side of the way in, cypresses down
+  // the sides, and a gravel path on to the nearest villa.
   function placeLibrary() {
     library = null
     let ox = church ? church.x : spawnX
@@ -4756,20 +4756,15 @@ export function createScene(initial) {
         if (isLib(a, f)) { monumentCell(o, base, M, a, f); continue }
         heightMap[o] = floorMap[o] = base
         parkMap[o] = 3
-        matMap[o] = M_LAWN
+        // the grass of the hills, not a clipped lawn: mostly one green, flecked darker and lighter
+        const hs = hash8(o)
+        matMap[o] = hs < 22 ? 7 : hs > 240 ? 8 : 6
       }
     }
     const c = Math.round(Math.cos(yaw))
     const s = Math.round(Math.sin(yaw))
     const at = (a, f) => [cx + 0.5 + a * c + f * s, cy + 0.5 + a * s - f * c]
-    // one small figure on the lawn, looking back at the door, and a Roman urn either side of the way in
-    {
-      const o = cell(0, 15)
-      matMap[o] = M_PLINTH
-      heightMap[o] = floorMap[o] = base + 1
-      const [x, y] = at(0, 15)
-      props.push({ kind: 0, x, y, z: base + 1, yaw: yaw + Math.PI, alive: true })
-    }
+    // a Roman urn either side of the way in
     for (const a of [-7, 7]) {
       const [x, y] = at(a, 11)
       props.push({ kind: P_POT, x, y, z: base, yaw, alive: true })
@@ -4777,7 +4772,7 @@ export function createScene(initial) {
     for (const a of [-12, 12]) {
       for (let f = -6; f <= 14; f += 6) {
         const o = cell(a, f)
-        if (matMap[o] !== M_LAWN) continue
+        if (matMap[o] < 6 || matMap[o] > 8) continue
         matMap[o] = 34
         heightMap[o] = base + 10
       }

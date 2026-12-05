@@ -5,7 +5,8 @@
 // their own. Over the cornice a shallow barrel vault, cream, with octagonal coffers and rosettes, and a
 // strip of daylight along each side where it springs from the walls. The far end holds a painted lunette.
 // A long table runs down the middle with green chairs along it, and between the table and the far end a
-// wooden book stand holds an open book: walk up to it and the book opens; walk away and it closes. The
+// wooden book stand holds an open book: walk up to it and the book opens; walk away and it closes. A lit
+// iron lantern stands beside it, glowing at the far end of the hall to draw the eye there. The
 // floor is terracotta in herringbone. The door out is in the middle of the near wall.
 //
 // It has its own renderer, a ray caster, as the museum does: the hall is a box with a vault on it, so each
@@ -63,6 +64,8 @@ const FAR_BAYS = [4.5, 12, 19.5] // and along the far end, in x
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const frac = (v) => v - Math.floor(v)
+/** sqrt(a² + b²): len is slow, and these run for every pixel */
+const len = (a, b) => Math.sqrt(a * a + b * b)
 function hash(x, y) {
   let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1)
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b)
@@ -140,8 +143,8 @@ function railPaint(_xFace, s, z) {
   const f = frac(s / 0.7)
   if (f < 0.045 || f > 0.955) return IRON
   const lx = (f - 0.5) * 0.7
-  const a = Math.hypot(lx, zz - 0.34)
-  const b = Math.hypot(lx, zz - 0.8)
+  const a = len(lx, zz - 0.34)
+  const b = len(lx, zz - 0.8)
   if (Math.abs(a - 0.17) < 0.032 || Math.abs(b - 0.17) < 0.032) return IRON
   if (Math.abs(lx) < 0.025 && zz > 0.5 && zz < 0.63) return IRON
   return null
@@ -161,7 +164,7 @@ function consolePaint(_xFace, s, z) {
   const b = frac(z * 4)
   if (b < 0.22) return put(WOOD_DK)
   // a scroll cut into the face
-  const r = Math.hypot(frac(s * 2.2) - 0.5, b - 0.6)
+  const r = len(frac(s * 2.2) - 0.5, b - 0.6)
   if (Math.abs(r - 0.22) < 0.07) return put(WOOD_DK, 1.1)
   return put(WOOD_HI)
 }
@@ -265,7 +268,7 @@ function pagePaint(x, y) {
     const py = (ly - 0.1) / 0.66
     if (px < -0.04 || px > 1.04 || py < -0.04 || py > 1.04) return put(PAGE, k)
     if (px < 0 || px > 1 || py < 0 || py > 1) return put(SEPIA[1])
-    const light = Math.hypot(px - 0.62, py - 0.3)
+    const light = len(px - 0.62, py - 0.3)
     const t = clamp(1.1 - light * 1.6 - Math.max(0, py - 0.55) * 0.8 + (hash((px * 24) | 0, (py * 30) | 0) - 0.5) * 0.35, 0, 0.99)
     return put(SEPIA[(t * SEPIA.length) | 0])
   }
@@ -284,7 +287,7 @@ function coverPaint(x, y) {
   const lx = x - LX
   const edge = Math.min(lx, BW - lx, ly, BY1 - BY0 - ly)
   if (edge > 0.07 && edge < 0.1) return put(GOLD)
-  if (Math.hypot(lx - BW / 2, ly - (BY1 - BY0) / 2) < 0.12) return put(GOLD, 0.9)
+  if (len(lx - BW / 2, ly - (BY1 - BY0) / 2) < 0.12) return put(GOLD, 0.9)
   return put(LEATHER)
 }
 const pagesR = add({ x0: LX, x1: LX + BW, y0: BY0, y1: BY1, z0: BZ, h: BZ + BT, c: PAGE_EDGE, top: PAGE, topPaint: coverPaint }, false)
@@ -322,15 +325,74 @@ function poseBook(k) {
 }
 poseBook(0)
 
+// ── the lantern ──
+// a wrought-iron floor lantern beside the book stand, always lit: amber glass round a flame that flickers.
+// It warms whatever is near it and glows in the gloom at the far end of the hall, to draw the eye there.
+const LAMP_X = LX + 2.0
+const LAMP_Y = LY - 0.6
+const LAMP_Z = 5.5 // the middle of its glass
+const LAMP_R = 9 // how far its light reaches
+const FLAME = [255, 236, 170]
+const AMBER = [214, 132, 44]
+const AMBER_HI = [255, 196, 96]
+let lampFlick = 1 // how bright it burns this frame, about 1
+function postPaint(_xFace, _s, z) {
+  // a twisted shaft: a light turn every so often
+  return frac(z * 2.2) < 0.18 ? put(IRON, 1.6) : put(IRON)
+}
+/** the glass: a flame in the middle, amber round it, an iron frame at the corners and edges */
+function glassPaint(xFace, s, z) {
+  const u = s - (xFace ? LAMP_Y : LAMP_X)
+  const a = Math.abs(u)
+  if (a > 0.25 || z < 5.11 || z > 5.98) return put(IRON, 1.2)
+  if (Math.abs(z - 5.55) < 0.02) return put(IRON, 1.2) // a band round its middle
+  const fz = (z - 5.3) / (0.42 * lampFlick)
+  if (fz > 0 && fz < 1 && a < 0.075 * Math.sin(Math.PI * Math.pow(fz, 0.7))) return put(FLAME)
+  const g = (1 - a / 0.25) * (1 - Math.abs(z - 5.45) / 0.55)
+  return g > 0.42 ? put(AMBER_HI, 0.9 + 0.1 * lampFlick) : put(AMBER, 0.78 + g * 0.5)
+}
+add({ x0: LAMP_X - 0.42, x1: LAMP_X + 0.42, y0: LAMP_Y - 0.42, y1: LAMP_Y + 0.42, z0: 0, h: 0.18, c: IRON, top: [58, 56, 62] }, true)
+add({ x0: LAMP_X - 0.22, x1: LAMP_X + 0.22, y0: LAMP_Y - 0.22, y1: LAMP_Y + 0.22, z0: 0.18, h: 0.45, c: IRON, top: IRON }, false)
+add({ x0: LAMP_X - 0.07, x1: LAMP_X + 0.07, y0: LAMP_Y - 0.07, y1: LAMP_Y + 0.07, z0: 0.45, h: 4.95, c: IRON, top: IRON, paint: postPaint }, false)
+add({ x0: LAMP_X - 0.2, x1: LAMP_X + 0.2, y0: LAMP_Y - 0.2, y1: LAMP_Y + 0.2, z0: 4.95, h: 5.06, c: IRON, top: IRON }, false)
+add({ x0: LAMP_X - 0.3, x1: LAMP_X + 0.3, y0: LAMP_Y - 0.3, y1: LAMP_Y + 0.3, z0: 5.06, h: 6.04, c: AMBER, top: IRON, paint: glassPaint, glow: true }, false)
+for (const [w, z0, z1] of [[0.38, 6.04, 6.16], [0.26, 6.16, 6.3], [0.14, 6.3, 6.42], [0.04, 6.42, 6.78]]) {
+  add({ x0: LAMP_X - w, x1: LAMP_X + w, y0: LAMP_Y - w, y1: LAMP_Y + w, z0, h: z1, c: IRON, top: IRON }, false)
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+// the boxes that can show this frame, and the columns each can cover
+const VIS = new Array(BOXES.length)
+const VC0 = new Int32Array(BOXES.length)
+const VC1 = new Int32Array(BOXES.length)
+
+// colours the room paints with, made once
+const C_118_146_96 = [118, 146, 96]
+const C_120_92_60 = [120, 92, 60]
+const C_122_96_140 = [122, 96, 140]
+const C_150_166_190 = [150, 166, 190]
+const C_170_54_44 = [170, 54, 44]
+const C_190_176_128 = [190, 176, 128]
+const C_196_150_84 = [196, 150, 84]
+const C_196_188_170 = [196, 188, 170]
+const C_200_222_240 = [200, 222, 240]
+const C_212_204_188 = [212, 204, 188]
+const C_214_178_146 = [214, 178, 146]
+const C_222_184_150 = [222, 184, 150]
+const C_236_228_212 = [236, 228, 212]
+const C_252_248_236 = [252, 248, 236]
+const C_52_74_140 = [52, 74, 140]
+
 export function createLibraryRoom() {
   const me = { x: LW / 2, y: LD - 2, yaw: 0 }
   let R = 0, G = 0, B = 0
   let dark = 0
-  let skyC = [200, 222, 240]
-  let glowC = [252, 248, 236]
+  let skyC = C_200_222_240
+  let glowC = C_252_248_236
   let zb = new Float32Array(0)
   let bookK = 0 // how open the book on the stand is
   let near = false
+  let clock = 0
+  let dirty = true // something in the hall has changed (the book): draw it again
 
   function set(c, k = 1) {
     R = c[0] * k
@@ -345,16 +407,19 @@ export function createLibraryRoom() {
     near = false
     bookK = 0
     poseBook(0)
+    dirty = true
   }
 
   /** walk: turn and move from -1 to 1. True when the man has walked out through the door. */
   function step(dt, turn, move, side = 0) {
+    clock += dt
     near = Math.hypot(me.x - LX, me.y - LY) < READ_R
     const goal = near ? 1 : 0
     if (bookK !== goal) {
       // as long as the book on the page takes: about a second either way
       bookK = goal > bookK ? Math.min(1, bookK + dt / 1.15) : Math.max(0, bookK - dt / 1.0)
       poseBook(bookK * bookK * (3 - 2 * bookK))
+      dirty = true
     }
     me.yaw += turn * TURN * dt
     if (move === 0 && side === 0) return false
@@ -425,44 +490,46 @@ export function createLibraryRoom() {
   /** the painted lunette over the far end: a gilt frame, a sky, and a figure in a medallion with two more
    * kneeling either side on clouds. (du, dz) from the middle of the spring line. */
   function fresco(du, dz) {
-    const r = Math.hypot(du / VA, dz / VH)
+    const r = len(du / VA, dz / VH)
     if (r > 0.955) { set(CREAM_DK); return }
     if (r > 0.915) { set(GOLD, r > 0.94 ? 0.82 : 1); return }
-    if (r > 0.9) { set([120, 92, 60]); return }
+    if (r > 0.9) { set(C_120_92_60); return }
     // the medallion
-    const mr = Math.hypot(du / 1.9, (dz - 2.55) / 2.1)
+    const mr = len(du / 1.9, (dz - 2.55) / 2.1)
     if (mr < 1.12 && mr > 1) { set(GOLD, mr > 1.07 ? 0.8 : 1); return }
     if (mr <= 1) {
       // halo, head, a red robe and a blue mantle over it
-      const hr = Math.hypot(du, dz - 3.45)
-      if (hr < 0.3) { set([222, 184, 150]); return }
+      const hr = len(du, dz - 3.45)
+      if (hr < 0.3) { set(C_222_184_150); return }
       if (Math.abs(hr - 0.5) < 0.06) { set(GOLD); return }
       if (dz > 0.75 && dz < 3.15) {
         const half = 0.32 + (3.15 - dz) * 0.3
         const a = Math.abs(du)
         if (a < half) {
-          if (a > half * 0.55 || (dz < 1.6 && a > half * 0.25)) { set([52, 74, 140]); return }
-          set([170, 54, 44])
+          if (a > half * 0.55 || (dz < 1.6 && a > half * 0.25)) { set(C_52_74_140); return }
+          set(C_170_54_44)
           return
         }
       }
-      set(dz > 2.6 ? [190, 176, 128] : [150, 166, 190], 1 + (dz - 2.5) * 0.04)
+      set(dz > 2.6 ? C_190_176_128 : C_150_166_190, 1 + (dz - 2.5) * 0.04)
       return
     }
     // the figures either side, kneeling towards the middle
     for (const sx of [-1, 1]) {
       const fx = du - sx * 6.4
-      if (Math.hypot(fx, dz - 2.3) < 0.28) { set([214, 178, 146]); return }
+      if (len(fx, dz - 2.3) < 0.28) { set(C_214_178_146); return }
       if (dz > 0.5 && dz < 2.05) {
         const half = 0.25 + (2.05 - dz) * 0.42
-        if (Math.abs(fx + sx * (2.05 - dz) * 0.3) < half) { set(sx < 0 ? [196, 150, 84] : [122, 96, 140]); return }
+        if (Math.abs(fx + sx * (2.05 - dz) * 0.3) < half) { set(sx < 0 ? C_196_150_84 : C_122_96_140); return }
       }
     }
     // clouds along the bottom, sky above
     const cloud = 0.9 + Math.sin(du * 1.3) * 0.35 + Math.sin(du * 0.47 + 1) * 0.3
-    if (dz < cloud) { set([236, 228, 212], 0.94 + dz * 0.05); return }
+    if (dz < cloud) { set(C_236_228_212, 0.94 + dz * 0.05); return }
     const k = clamp(dz / VH, 0, 1)
-    set([214 - k * 50, 196 - k * 24, 156 + k * 40])
+    R = 214 - k * 50
+    G = 196 - k * 24
+    B = 156 + k * 40
   }
 
   function wallAt(w, u, z) {
@@ -473,7 +540,7 @@ export function createLibraryRoom() {
       const dz = z - ZS
       if (w === 0) { fresco(du, dz); return }
       // over the door, a round window
-      const r = Math.hypot(du, dz - 2.5)
+      const r = len(du, dz - 2.5)
       if (r < 1.3) {
         if (Math.abs(du) < 0.06 || Math.abs(dz - 2.5) < 0.06) set(IRON)
         else set(glowC)
@@ -487,8 +554,8 @@ export function createLibraryRoom() {
       const du = Math.abs(u - DOOR_U)
       if (du < DOOR_HW && z < DOOR_H) {
         if (z > 3.4) { set(skyC, 1); return }
-        if (z > 2.2) { set([118, 146, 96], 1 - dark * 0.75); return }
-        set([196, 188, 170], 1 - dark * 0.7)
+        if (z > 2.2) { set(C_118_146_96, 1 - dark * 0.75); return }
+        set(C_196_188_170, 1 - dark * 0.7)
         return
       }
       if (du < DOOR_HW + 0.45 && z < DOOR_H + 0.55) {
@@ -541,12 +608,12 @@ export function createLibraryRoom() {
     if (oct > 0.37) { set(CREAM_DK, light); return }
     if (oct > 0.345) { set(CREAM, light * 0.96); return }
     // the rosette: a centre, petals, and two rings
-    const r = Math.hypot(fu, fv)
+    const r = len(fu, fv)
     const petal = Math.cos(Math.atan2(sv, su) * 8)
     if (r < 0.06) set(ROSETTE, light)
     else if (r < 0.2 && petal > 0.35 - r * 2) set(ROSETTE, light * (1.05 - r))
     else if (Math.abs(r - 0.24) < 0.018) set(ROSETTE, light)
-    else set(r < 0.28 ? PANEL : [212, 204, 188], light)
+    else set(r < 0.28 ? PANEL : C_212_204_188, light)
   }
 
   /** where a ray along (dx, ·) climbing zr a unit leaves the vault through its upper side */
@@ -563,11 +630,28 @@ export function createLibraryRoom() {
     return (-b + Math.sqrt(disc)) / a
   }
 
-  function render(fb, W, H, night) {
+  /** how much of the lantern's light reaches (x, y, z): 0 out of its reach, about 1 at the glass */
+  function lampAt(x, y, z) {
+    const ax = x - LAMP_X
+    const ay = y - LAMP_Y
+    if (ax > LAMP_R || ax < -LAMP_R || ay > LAMP_R || ay < -LAMP_R) return 0
+    const d = Math.sqrt(ax * ax + ay * ay + (z - LAMP_Z) * (z - LAMP_Z))
+    if (d >= LAMP_R) return 0
+    const q = 1 - d / LAMP_R
+    return q * q * lampFlick
+  }
+  /** a pixel in the colour (r, g, b), lit by the room and warmed by the lantern by f */
+  const pix = (r, g, b, f) =>
+    (255 << 24 |
+      (clamp(b * (1 + 0.1 * f) + 10 * f, 0, 255) << 16) |
+      (clamp(g * (1 + 0.35 * f) + 46 * f, 0, 255) << 8) |
+      clamp(r * (1 + 0.45 * f) + 72 * f, 0, 255)) >>> 0
+
+  /** the hall at W × H into fb and its depths into zb, the lantern's light held steady */
+  function draw(fb, W, H, night, zb) {
     dark = clamp(night, 0, 1)
     skyC = [200 + (24 - 200) * dark, 222 + (34 - 222) * dark, 240 + (70 - 240) * dark]
     glowC = [252 + (40 - 252) * dark, 248 + (54 - 248) * dark, 236 + (96 - 236) * dark]
-    if (zb.length !== W * H) zb = new Float32Array(W * H)
     const focal = Math.max(W, H * 0.75) / 2 / Math.tan(0.62)
     const cy = H * 0.52
     const fx = Math.sin(me.yaw)
@@ -578,10 +662,102 @@ export function createLibraryRoom() {
     const lr = 1 - dark * 0.1
     const lg = 1 - dark * 0.16
     const lb = 1 - dark * 0.28
+    lampFlick = 1 // the light on things holds still; the flicker is in the glow, laid on each frame
+    const cosY = Math.cos(me.yaw)
+    const sinY = Math.sin(me.yaw)
+    // Which boxes can show this frame, and over which columns: from the corners of each, seen from the eye.
+    // One behind the eye is left out; one the eye's plane cuts through might show in any column.
+    let nv = 0
+    for (const b of BOXES) {
+      if (b.hidden) continue
+      let lo = 1e9
+      let hi = -1e9
+      let behind = 0
+      for (let i = 0; i < 4; i++) {
+        const ex = (i & 1 ? b.x1 : b.x0) - me.x
+        const ey = (i & 2 ? b.y1 : b.y0) - me.y
+        const tz = ex * fx + ey * fy
+        if (tz <= 0.05) { behind++; continue }
+        const c = ((ex * cosY + ey * sinY) / (tz * plane) + 1) * (W / 2)
+        if (c < lo) lo = c
+        if (c > hi) hi = c
+      }
+      if (behind === 4) continue
+      if (behind) { lo = 0; hi = W }
+      if (hi < -1 || lo > W + 1) continue
+      VIS[nv] = b
+      VC0[nv] = Math.floor(lo) - 1
+      VC1[nv] = Math.ceil(hi) + 1
+      nv++
+    }
+    zb.fill(1e9)
     for (let col = 0; col < W; col++) {
       const cam = (2 * (col + 0.5)) / W - 1
       const dx = fx + rx * cam
       const dy = fy + ry * cam
+      // the boxes first: each pixel takes the nearest
+      for (let v = 0; v < nv; v++) {
+        if (col < VC0[v] || col > VC1[v]) continue
+        const b = VIS[v]
+        let tn = -1e9
+        let tf = 1e9
+        let xFace = false
+        if (Math.abs(dx) < 1e-9) { if (me.x < b.x0 || me.x > b.x1) continue }
+        else {
+          const a1 = (b.x0 - me.x) / dx
+          const a2 = (b.x1 - me.x) / dx
+          tn = a1 < a2 ? a1 : a2
+          tf = a1 < a2 ? a2 : a1
+          xFace = true
+        }
+        if (Math.abs(dy) < 1e-9) { if (me.y < b.y0 || me.y > b.y1) continue }
+        else {
+          const a1 = (b.y0 - me.y) / dy
+          const a2 = (b.y1 - me.y) / dy
+          const n = a1 < a2 ? a1 : a2
+          if (n > tn) { tn = n; xFace = false }
+          const fa = a1 < a2 ? a2 : a1
+          if (fa < tf) tf = fa
+        }
+        if (tn >= tf || tf <= 0.05 || tn <= 0.05) continue
+        const shade = (xFace ? 0.82 : 0.94) * (1 - Math.min(0.28, tn * 0.006))
+        const zFoot = b.z0 || 0
+        const rTop = Math.max(0, Math.ceil(cy - ((b.h - EYE) * focal) / tn - 0.5))
+        const rBot = Math.min(H, Math.ceil(cy + ((EYE - zFoot) * focal) / tn - 0.5))
+        const along = xFace ? me.y + dy * tn : me.x + dx * tn
+        const hx = me.x + dx * tn
+        const hy = me.y + dy * tn
+        for (let row = rTop; row < rBot; row++) {
+          const o = row * W + col
+          if (zb[o] <= tn) continue
+          const z = EYE + ((cy - row - 0.5) * tn) / focal
+          let c = b.c
+          if (b.paint) {
+            c = b.paint(xFace, along, z)
+            if (!c) continue
+          }
+          zb[o] = tn
+          if (b.glow) fb[o] = (255 << 24 | (clamp(c[2], 0, 255) << 16) | (clamp(c[1], 0, 255) << 8) | clamp(c[0], 0, 255)) >>> 0
+          else fb[o] = pix(c[0] * shade * lr, c[1] * shade * lg, c[2] * shade * lb, lampAt(hx, hy, z))
+        }
+        if (EYE > b.h) {
+          const e = EYE - b.h
+          const r0 = Math.max(0, Math.ceil(cy + (e * focal) / tf - 0.5))
+          const r1 = Math.min(H, Math.ceil(cy + (e * focal) / tn - 0.5))
+          const kk = 1.05 * (1 - Math.min(0.28, tn * 0.006))
+          for (let row = r0; row < r1; row++) {
+            const tt = (e * focal) / (row + 0.5 - cy)
+            const o = row * W + col
+            if (tt < tn || tt > tf || zb[o] <= tt) continue
+            const px = me.x + dx * tt
+            const py = me.y + dy * tt
+            const c = b.topPaint ? b.topPaint(px, py) : b.top
+            zb[o] = tt
+            fb[o] = pix(c[0] * kk * lr, c[1] * kk * lg, c[2] * kk * lb, lampAt(px, py, b.h))
+          }
+        }
+      }
+      // then the hall, only where no box has drawn: every box stands inside it, so is always nearer
       let t = 1e9
       let w = 0
       if (dx > 1e-6) { t = (LW - me.x) / dx; w = 1 } else if (dx < -1e-6) { t = -me.x / dx; w = 3 }
@@ -593,13 +769,17 @@ export function createLibraryRoom() {
       const bot = cy + (EYE * focal) / t
       const fade = 1 - Math.min(0.28, t * 0.006)
       for (let row = 0; row < H; row++) {
+        const o = row * W + col
+        if (zb[o] < 1e9) continue
         let d
         let k = fade
+        let f = 0
         const zr = (cy - row - 0.5) / focal
         if (row >= bot) {
           d = (EYE * focal) / (row + 0.5 - cy)
           floorAt(me.x + dx * d, me.y + dy * d, d)
           k = 1 - Math.min(0.28, d * 0.006)
+          f = lampAt(me.x + dx * d, me.y + dy * d, 0)
         } else {
           const zw = EYE + zr * t
           const tv = zw > ZS ? vaultT(dx, zr) : 1e9
@@ -611,68 +791,142 @@ export function createLibraryRoom() {
             d = t
             wallAt(w, u, zw)
             k *= WALL_LIGHT[w]
+            f = lampAt(hx, hy, zw)
           }
         }
-        const o = row * W + col
         zb[o] = d
-        fb[o] = (255 << 24 | (clamp(B * k * lb, 0, 255) << 16) | (clamp(G * k * lg, 0, 255) << 8) | clamp(R * k * lr, 0, 255)) >>> 0
+        fb[o] = pix(R * k * lr, G * k * lg, B * k * lb, f)
       }
-      for (const b of BOXES) {
-        if (b.hidden) continue
-        let tn = -1e9
-        let tf = 1e9
-        let xFace = false
-        if (Math.abs(dx) < 1e-9) { if (me.x < b.x0 || me.x > b.x1) continue }
-        else {
-          const a1 = (b.x0 - me.x) / dx
-          const a2 = (b.x1 - me.x) / dx
-          tn = Math.min(a1, a2)
-          tf = Math.max(a1, a2)
-          xFace = true
-        }
-        if (Math.abs(dy) < 1e-9) { if (me.y < b.y0 || me.y > b.y1) continue }
-        else {
-          const a1 = (b.y0 - me.y) / dy
-          const a2 = (b.y1 - me.y) / dy
-          const n = Math.min(a1, a2)
-          if (n > tn) { tn = n; xFace = false }
-          tf = Math.min(tf, Math.max(a1, a2))
-        }
-        if (tn >= tf || tf <= 0.05 || tn <= 0.05) continue
-        const shade = (xFace ? 0.82 : 0.94) * (1 - Math.min(0.28, tn * 0.006))
-        const zFoot = b.z0 || 0
-        const rTop = Math.max(0, Math.ceil(cy - ((b.h - EYE) * focal) / tn - 0.5))
-        const rBot = Math.min(H, Math.ceil(cy + ((EYE - zFoot) * focal) / tn - 0.5))
-        const along = xFace ? me.y + dy * tn : me.x + dx * tn
-        for (let row = rTop; row < rBot; row++) {
+    }
+  }
+
+  /** the lantern's glow round its glass, flickering, in dithered steps, on whatever is not in front of it */
+  function halo(fb, W, H) {
+    lampFlick = 0.9 + 0.06 * Math.sin(clock * 11.3) + 0.04 * Math.sin(clock * 23.7 + 1.3)
+    const focal = Math.max(W, H * 0.75) / 2 / Math.tan(0.62)
+    const cy = H * 0.52
+    const fx = Math.sin(me.yaw)
+    const fy = -Math.cos(me.yaw)
+    const plane = W / 2 / focal
+    const relx = LAMP_X - me.x
+    const rely = LAMP_Y - me.y
+    const tz = relx * fx + rely * fy
+    if (tz > 0.4) {
+      const lat = relx * Math.cos(me.yaw) + rely * Math.sin(me.yaw)
+      const sc = (lat / (tz * plane) + 1) * (W / 2)
+      const sr = cy - ((LAMP_Z - EYE) * focal) / tz
+      // never smaller than a few pixels across, so it still catches the eye from the door
+      const rad = Math.max((1.7 * focal) / tz, H * 0.045)
+      const c0 = Math.max(0, Math.floor(sc - rad))
+      const c1 = Math.min(W - 1, Math.ceil(sc + rad))
+      const r0 = Math.max(0, Math.floor(sr - rad))
+      const r1 = Math.min(H - 1, Math.ceil(sr + rad))
+      for (let row = r0; row <= r1; row++) {
+        const ry2 = (row + 0.5 - sr) * (row + 0.5 - sr)
+        const span = rad * rad - ry2
+        if (span <= 0) continue
+        const half = Math.sqrt(span)
+        const a0 = Math.max(c0, Math.floor(sc - half))
+        const a1 = Math.min(c1, Math.ceil(sc + half))
+        for (let col = a0; col <= a1; col++) {
+          const dd = Math.sqrt((col + 0.5 - sc) * (col + 0.5 - sc) + ry2) / rad
+          if (dd >= 1) continue
           const o = row * W + col
-          if (zb[o] <= tn) continue
-          const z = EYE + ((cy - row - 0.5) * tn) / focal
-          let c = b.c
-          if (b.paint) {
-            c = b.paint(xFace, along, z)
-            if (!c) continue
-          }
-          zb[o] = tn
-          fb[o] = (255 << 24 | (clamp(c[2] * shade * lb, 0, 255) << 16) | (clamp(c[1] * shade * lg, 0, 255) << 8) | clamp(c[0] * shade * lr, 0, 255)) >>> 0
-        }
-        if (EYE > b.h) {
-          const e = EYE - b.h
-          const r0 = Math.max(0, Math.ceil(cy + (e * focal) / tf - 0.5))
-          const r1 = Math.min(H, Math.ceil(cy + (e * focal) / tn - 0.5))
-          const kk = 1.05 * (1 - Math.min(0.28, tn * 0.006))
-          for (let row = r0; row < r1; row++) {
-            const tt = (e * focal) / (row + 0.5 - cy)
-            const o = row * W + col
-            if (tt < tn || tt > tf || zb[o] <= tt) continue
-            const c = b.topPaint ? b.topPaint(me.x + dx * tt, me.y + dy * tt) : b.top
-            zb[o] = tt
-            fb[o] = (255 << 24 | (clamp(c[2] * kk * lb, 0, 255) << 16) | (clamp(c[1] * kk * lg, 0, 255) << 8) | clamp(c[0] * kk * lr, 0, 255)) >>> 0
-          }
+          if (!(zb[o] >= tz - 0.5)) continue
+          const h = Math.floor(((1 - dd) * (1 - dd) * 0.5 * lampFlick) * 5 + BAYER[(row & 3) * 4 + (col & 3)] / 16) / 5
+          if (h <= 0) continue
+          const p = fb[o]
+          const r = Math.min(255, (p & 255) + 255 * h)
+          const g = Math.min(255, ((p >> 8) & 255) + 168 * h)
+          const bb = Math.min(255, ((p >> 16) & 255) + 64 * h)
+          fb[o] = (255 << 24 | (bb << 16) | (g << 8) | r) >>> 0
         }
       }
     }
   }
+
+  // The last frame is kept while nothing changes: standing still, only the glow is laid on again. Walking,
+  // where a whole frame would take longer than FULL_MS on this machine, the hall is drawn at half size and
+  // doubled, and sharpened as soon as he stops.
+  const FULL_MS = 12
+  let frame = new Uint32Array(0)
+  let half = new Uint32Array(0)
+  let zbHalf = new Float32Array(0)
+  let fW = 0
+  let fH = 0
+  let fX = NaN
+  let fY = NaN
+  let fYaw = NaN
+  let fNight = -1
+  let soft = false // the kept frame is the half-size one
+  let msPerPx = 0 // how long a pixel takes to draw here: quick to fall, slow to rise
+
+  function render(fb, W, H, night) {
+    const n = W * H
+    if (fW !== W || fH !== H) {
+      frame = new Uint32Array(n)
+      zb = new Float32Array(n)
+      fW = W
+      fH = H
+      dirty = true
+    }
+    const nq = Math.round(clamp(night, 0, 1) * 60) / 60 // the hour, in steps too small to see
+    const moved = me.x !== fX || me.y !== fY || me.yaw !== fYaw
+    if (moved || dirty || soft || nq !== fNight) {
+      if (moved && msPerPx * n > FULL_MS && W >= 4 && H >= 4) {
+        const w = W >> 1
+        const h = H >> 1
+        if (half.length !== w * h) {
+          half = new Uint32Array(w * h)
+          zbHalf = new Float32Array(w * h)
+        }
+        draw(half, w, h, nq, zbHalf)
+        for (let row = 0; row < H; row++) {
+          const src = Math.min(h - 1, row >> 1) * w
+          const dst = row * W
+          for (let col = 0; col < W; col++) {
+            const q = src + Math.min(w - 1, col >> 1)
+            frame[dst + col] = half[q]
+            zb[dst + col] = zbHalf[q]
+          }
+        }
+        soft = true
+      } else {
+        const t0 = performance.now()
+        draw(frame, W, H, nq, zb)
+        const per = (performance.now() - t0) / n
+        msPerPx = !msPerPx || per < msPerPx ? per : msPerPx + (per - msPerPx) * 0.25
+        soft = false
+      }
+      fX = me.x
+      fY = me.y
+      fYaw = me.yaw
+      fNight = nq
+      dirty = false
+    }
+    fb.set(frame)
+    halo(fb, W, H)
+  }
+
+  /** draw the hall a few times, small, so the browser has made its code quick before anyone walks in */
+  function warm() {
+    const w = 120
+    const h = 90
+    const f = new Uint32Array(w * h)
+    const z = new Float32Array(w * h)
+    const keep = { x: me.x, y: me.y, yaw: me.yaw }
+    const views = [[DOOR_U, LD - 1.6, 0], [12, 20, Math.PI / 2], [12, 10, 0.3]]
+    for (const [x, y, yaw] of views) {
+      me.x = x
+      me.y = y
+      me.yaw = yaw
+      draw(f, w, h, 0, z)
+      halo(f, w, h)
+    }
+    Object.assign(me, keep)
+    dirty = true
+  }
+  if (typeof window !== 'undefined') window.setTimeout(warm, 2500)
 
   return {
     enter,

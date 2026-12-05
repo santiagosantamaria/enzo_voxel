@@ -26,7 +26,7 @@ React StrictMode runs the canvas effect twice. `EnzoScene` must call `scene.resi
 | `src/lib/jet-model.ts` | The biplane, built in code by `decodeJet()` as 14 slices of 44 across × 34 along. Palette families: body (blue), accent (yellow wings), metal, and fixed colours. |
 | `src/lib/museum-room.ts` | Inside the museum: one gallery in first person, drawn by its own ray caster. |
 | `src/lib/church-room.ts` | Inside the lake church: nave, chapels, crossing, dome and apse in first person, drawn by its own ray tracer. |
-| `src/lib/library-room.ts` | Inside the library: a vaulted, coffered hall of books in two storeys with an iron gallery, in first person, drawn by its own ray caster. A book stand at the far end opens its book when the man walks up (`nearBook`). |
+| `src/lib/library-room.ts` | Inside the library: a vaulted, coffered hall of books in two storeys with an iron gallery, in first person, drawn by its own ray caster. A book stand at the far end opens its book when the man walks up (`nearBook`), and a lit iron lantern beside it warms the far end and glows, to draw him there. |
 | `src/FaustBook.jsx` | The book on the library's stand, laid over the view while the man stands at it (`scene.atBook`): it rises in, its cover swings open, and it closes and sinks away when he walks off. Scaled up by whole screen pixels. |
 | `src/lib/pixel-book.ts` | That book in pixels: a leather binding tooled in gilt, an engraving (`src/assets/spirit-plate.png`, four sepia tones, dithered) on the left page, the verses on the right; the cover drawn a column at a time as it swings. |
 | `src/lib/pixel-font.ts` | A small proportional bitmap font (capitals 5 × 7) for text drawn in pixels, with `measure`, `wrap` and `drawText`. |
