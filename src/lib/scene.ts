@@ -546,6 +546,8 @@ const YACHT_COL = [
   [226, 166, 116], [180, 86, 58], [148, 66, 46], [152, 112, 58],
   // the lakeside fountain: its grey granite, the pale green water of its basin, the dark bronze of its figures
   [178, 178, 172], [132, 180, 152], [98, 86, 60],
+  // red flowers in the church's Roman urns
+  [198, 46, 52],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -591,8 +593,9 @@ const YM_BRONZE = 59
 const YM_GRANITE = 60
 const YM_POND = 61
 const YM_PATINA = 62
-const YM_GLASS = 63
-const YM_LAMP = 64
+const YM_BLOSSOM = 63
+const YM_GLASS = 64
+const YM_LAMP = 65
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -943,9 +946,12 @@ const WOMAN = figureModel((box, one) => {
 //      villa's eaves: an orator with the right arm raised, and a figure holding a staff
 // 2    a park bench, dark brown slats on a dark iron frame, 2.8 long; the sitter faces forward
 // 3    a marble urn of yellow flowers, for the top of a post
+// 5    a Roman garden urn on the church's front yard: a square plinth, a turned foot, a belly of acanthus,
+//      a lip carved with eggs, and red flowers spilling over it. One each side of the way to the door.
 const PROP_G = 0.2
 const P_BENCH = 2
 const P_URN = 3
+const P_POT = 5
 function propModel(build, g = PROP_G) {
   const A = [], F = [], Z = [], NA = [], NF = [], NZ = [], K = [], P = []
   // a box, surface voxels only; col is a material, or col(i, j, k) picks one (i across, j forward, k up).
@@ -971,7 +977,59 @@ function propModel(build, g = PROP_G) {
       }
     }
   }
-  build(box)
+  // a round solid from z0 to z1. sample(z, ang) gives { r, ri, col } or null; ri 0 is solid.
+  // only the surface is kept, so a belly, a lip and a bush of flowers stay light to draw.
+  const turn = (z0, z1, sample) => {
+    const steps = Math.max(1, Math.round((z1 - z0) / g))
+    let rMax = 0
+    for (let k = 0; k < steps; k++) {
+      const z = z0 + (k + 0.5) * g
+      for (let i = 0; i < 8; i++) {
+        const s = sample(z, (i / 8) * Math.PI * 2)
+        if (s) rMax = Math.max(rMax, s.r)
+      }
+    }
+    const ext = Math.ceil(rMax / g) + 1
+    for (let k = 0; k < steps; k++) {
+      const z = z0 + (k + 0.5) * g
+      for (let ia = -ext; ia <= ext; ia++) {
+        for (let jf = -ext; jf <= ext; jf++) {
+          const a = ia * g
+          const f = jf * g
+          const ang = Math.atan2(f, a)
+          const s = sample(z, ang)
+          if (!s || s.r <= 0) continue
+          const rad = Math.hypot(a, f)
+          if (rad > s.r || rad < s.ri) continue
+          const skinOut = rad > s.r - g * 0.65
+          const skinIn = s.ri > 0 && rad < s.ri + g * 0.65
+          const above = sample(z + g, ang)
+          const below = sample(z - g, ang)
+          const skinUp = !above || rad > above.r || rad < above.ri
+          const skinDn = !below || rad > below.r || rad < below.ri
+          if (!skinOut && !skinIn && !skinUp && !skinDn) continue
+          let na = 0, nf = 0, nz = 0
+          if (skinIn && !skinOut) {
+            na = -a
+            nf = -f
+          } else if (skinOut) {
+            const rp = above ? above.r : s.r
+            const rm = below ? below.r : s.r
+            na = a || 0.0001
+            nf = f
+            nz = -((rp - rm) / (2 * g)) * Math.max(rad, g)
+          } else if (skinUp) nz = 1
+          else nz = -1
+          const l = Math.hypot(na, nf, nz) || 1
+          A.push(a); F.push(f); Z.push(z)
+          NA.push(na / l); NF.push(nf / l); NZ.push(nz / l)
+          K.push(s.col)
+          P.push(0)
+        }
+      }
+    }
+  }
+  build(box, turn)
   return {
     n: A.length,
     A: Float32Array.from(A), F: Float32Array.from(F), Z: Float32Array.from(Z),
@@ -1025,6 +1083,56 @@ function lampModel(lit) {
     box(-0.4, 0.4, -0.4, 0.4, 4.0, 4.2, YM_IRON) // its cap
   })
 }
+// the church's pair: a marble krater in the Roman manner, planted and spilling
+const POT_KNOTS = [
+  [0.40, 0.70], [0.55, 1.00], [0.70, 0.52], [0.86, 0.88], [1.02, 0.36], [1.20, 0.30],
+  [1.38, 0.62], [1.58, 1.15], [1.82, 1.32], [2.10, 1.22], [2.32, 0.85], [2.50, 0.55],
+  [2.68, 0.70], [2.88, 1.15], [3.05, 1.38], [3.20, 1.42], [3.36, 1.15],
+]
+function potKnot(z) {
+  const k = POT_KNOTS
+  if (z < k[0][0] || z > k[k.length - 1][0]) return null
+  let i = 1
+  while (i < k.length - 1 && k[i][0] < z) i++
+  const [z0, r0] = k[i - 1]
+  const [z1, r1] = k[i]
+  return r0 + (r1 - r0) * ((z - z0) / (z1 - z0))
+}
+function romanPot() {
+  return propModel((box, turn) => {
+    const stone = YM_MARBLE
+    box(-1.15, 1.15, -1.15, 1.15, 0, 0.22, stone) // the square plinth
+    box(-1.00, 1.00, -1.00, 1.00, 0.22, 0.40, stone) // the step on it
+    // foot, stem, belly of acanthus, neck, and a lip of eggs
+    turn(0.40, 3.40, (z, ang) => {
+      let r = potKnot(z)
+      if (r == null) return null
+      if (z > 1.40 && z < 2.30) {
+        const u = (z - 1.40) / 0.90
+        const leaf = Math.max(0, Math.cos(ang * 8))
+        r += leaf * leaf * 0.22 * Math.sin(u * Math.PI)
+      }
+      if (z > 2.85 && z < 3.28) r += Math.max(0, Math.cos(ang * 12)) * 0.08
+      const ri = z > 2.95 ? Math.max(0.2, r - 0.24) : 0
+      return { r, ri, col: stone }
+    })
+    // red flowers and leaves, in the mouth and trailing over the lip
+    turn(2.70, 4.70, (z, ang) => {
+      if (z < 3.30) {
+        const c = Math.cos(ang * 5 + 0.4)
+        if (c < 0.2) return null
+        return { r: 1.35 + 0.25 * c + (3.30 - z) * 0.4 * c, ri: 1.15, col: YM_LEAF }
+      }
+      const u = (z - 3.15) / 1.55
+      const dome = Math.sqrt(Math.max(0, 1 - u * u))
+      const wob = 0.9 + 0.12 * Math.sin(ang * 3)
+      const r = (0.4 + 1.05 * dome) * wob
+      const flower = Math.sin(ang * 13 + z * 9) > 0.2
+      return { r, ri: 0, col: flower ? YM_BLOSSOM : YM_LEAF }
+    })
+  })
+}
+PROPS.push(romanPot())
 
 // ── The chapel: one on the map, a small domed church in the Roman manner. A square block of brick
 // panels between travertine pilasters, arched windows and niches, a porch of two columns under a
@@ -4247,15 +4355,17 @@ export function createScene(initial) {
   // The lake church: one on the map, on the shore with its front to the water, as the lake's churches stand
   // over their landing places. It looks along the shores for a stretch with open water before it and open,
   // fairly level land behind, near villas and the start and well away from the other monuments, and levels
-  // it: the church; a lawn round it with a paved walk about the walls and cypresses down its sides; and before
-  // the steps a paved square out to a quay at the water's edge, a balustrade along the water with an urn on
-  // every other post, two benches looking out over the lake, a lamp either side of the steps; a gravel path
-  // on to the nearest villa. Like the chapel it takes nothing from the random stream.
+  // it: the church, set back from the water; a lawn round it with a paved walk about the walls and cypresses
+  // down its sides; and before the steps a wide paved square out to a quay at the water's edge, a balustrade
+  // along the water with an urn on every other post, two benches looking out over the lake, a lamp either side
+  // of the steps, and a Roman urn of red flowers either side of the front yard; a gravel path on to the nearest
+  // villa. Like the chapel it takes nothing from the random stream.
   const CG_A = 12 // its grounds reach this far across from its middle, …
   const CG_B = -19 // … this far behind it, …
   const CG_SQ = 16 // … and the square runs from the foot of the steps …
-  const CG_Q = 22 // … to the shore, about this far forward …
-  const CG_REACH = 26 // … and no further, where the land runs on
+  const CG_YARD = 18 // … wider than the grounds, out to here across, …
+  const CG_Q = 34 // … the church stands this far back from the shore …
+  const CG_REACH = 42 // … and the square no further, where the land runs on
   /**
    * which cells a monument stands over, of a0…a1 across and f0…f1 forward: those it covers anywhere near
    * the ground or at a man's height; as (a, f) → true
@@ -4370,15 +4480,16 @@ export function createScene(initial) {
     const at = (a, f) => [cx + 0.5 + a * c + f * s, cy + 0.5 + a * s - f * c]
     let quay = 0
     let urns = 0
-    for (let a = -CG_A; a <= CG_A; a++) {
-      const end = ends[a + CG_A]
+    for (let a = -CG_YARD; a <= CG_YARD; a++) {
+      const end = ends[a + CG_YARD]
       const A = Math.abs(a)
       for (let f = CG_SQ; f <= end; f++) {
         const o = cell(a, f)
-        let m = A <= 1 || A === CG_A ? 52 : 51
+        let m = A <= 1 || A === CG_YARD ? 52 : 51
         let h = base
-        if (f === end && end < CG_REACH) {
-          const post = a % 4 === 0 || A === CG_A
+        // the balustrade only where this column actually meets the water
+        if (f === end && end < CG_REACH && matMap[cell(a, end + 1)] < 4) {
+          const post = a % 4 === 0 || A === CG_YARD
           m = post ? M_PLINTH : 35
           h = base + (post ? 2 : 1)
           quay++
@@ -4395,7 +4506,7 @@ export function createScene(initial) {
     }
     // two benches looking out over the lake, a lamp either side of the steps
     for (const a of [-6, 6]) {
-      const end = ends[a + CG_A]
+      const end = ends[a + CG_YARD]
       if (end - 1 <= CG_SQ + 1) continue
       const [x, y] = at(a, end - 1)
       props.push({ kind: P_BENCH, x, y, z: base, yaw, alive: true })
@@ -4403,6 +4514,11 @@ export function createScene(initial) {
     for (const a of [-4, 4]) {
       const [x, y] = at(a, CG_SQ + 1)
       props.push({ kind: P_LAMP, x, y, z: base, yaw, alive: true })
+    }
+    // a Roman urn either side of the front yard, flanking the way up to the door
+    for (const a of [-9, 9]) {
+      const [x, y] = at(a, CG_SQ + 5)
+      props.push({ kind: P_POT, x, y, z: base, yaw, alive: true })
     }
     // cypresses down either side of the church
     for (const a of [-CG_A + 1, CG_A - 1]) {
@@ -4442,19 +4558,24 @@ export function createScene(initial) {
         if (Math.abs(floorMap[o] - base) > (Math.abs(a) <= 8 ? 3 : 4)) return null
       }
     }
-    // the square, on along each column to the water, which must come within reach in the middle, and not at once
+    // the square, on along each column to the water. In the middle the water must come within reach, and not
+    // at once; the wider wings stop where the land gives out, and do not refuse the site
     const ends = []
-    for (let a = -CG_A; a <= CG_A; a++) {
+    for (let a = -CG_YARD; a <= CG_YARD; a++) {
+      const wing = Math.abs(a) > CG_A
       let f = CG_SQ
       for (; f <= CG_REACH; f++) {
         const o = cell(a, f)
         const m = matMap[o]
         if (m < 4) break
-        if (shoreTaken(o, m) || Math.abs(floorMap[o] - base) > 4) return null
+        if (shoreTaken(o, m) || Math.abs(floorMap[o] - base) > 4) {
+          if (wing) break
+          return null
+        }
       }
       const A = Math.abs(a)
-      if (A <= 6 && f > CG_REACH) return null
-      if (A <= 4 && f < CG_SQ + 3) return null
+      if (!wing && A <= 6 && f > CG_REACH) return null
+      if (!wing && A <= 4 && f < CG_SQ + 3) return null
       ends.push(f - 1)
     }
     return { base, ends }
@@ -8696,7 +8817,8 @@ export function createScene(initial) {
       if (!s.alive) continue
       const x = s.x - N * Math.round((s.x - cam.x) / N)
       const y = s.y - N * Math.round((s.y - cam.y) / N)
-      if ((x - cam.x) ** 2 + (y - cam.y) ** 2 > 780 * 780 || !onScreen(x, y, s.z, 4)) continue
+      const reach = s.kind === P_POT ? 6 : 4
+      if ((x - cam.x) ** 2 + (y - cam.y) ** 2 > 780 * 780 || !onScreen(x, y, s.z, reach)) continue
       // at night the garden lamps come on, each at its own moment, and a soft light falls on the statues
       const on = lampK > 0 && (s.kind === P_LAMP || s.kind <= 1) ? lampOn(hash8(((s.x * 8) | 0) * 7919 + ((s.y * 8) | 0))) : 0
       const M = s.kind === P_LAMP && on > 0.4 ? LAMP_LIT : PROPS[s.kind]

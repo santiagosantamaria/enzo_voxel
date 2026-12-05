@@ -6,7 +6,8 @@
 // The pendentives hold four painted roundels, the dome a sky with a ring of saints round a golden glory
 // under the lantern; the apse has a painted half dome over walls of beige and pink courses, and windows of
 // stained glass. Pews of walnut either side of a middle aisle, a high altar with six candles, an altar rail,
-// and an organ in a loft over the door under a rose window. The floor is polished marble, and mirrors it all.
+// and an organ in a loft over the door under a rose window. The floor is matte marble: squares of white and
+// grey, a red runner down the aisle, and a star of inlay under the dome.
 //
 // It has its own renderer, a ray tracer. The church is a union of a few simple solids: the nave and the
 // transept are boxes under barrel vaults, the crossing a box under a sail vault cut by a drum and a dome,
@@ -14,8 +15,7 @@
 // vaults. Each solid is convex, so each pixel's ray finds where it leaves the one it is in and, if that
 // point is inside another, goes on through that one. The sun comes in by the lunettes on the left, the
 // transept's left window and the drum's windows; it lays patches of light where it falls and shows as
-// shafts in the dusty air. The furniture is boxes drawn over that a column at a time, as in the museum,
-// and again upside down in the floor where the floor mirrors them.
+// shafts in the dusty air. The furniture is boxes drawn over that a column at a time, as in the museum.
 //
 // Units are the world's: the man is about 5.5 tall. x runs across (0 the middle, + to the right facing the
 // altar), y from the back of the apse (0) to the door wall (L), z up from the floor. Forward is
@@ -1283,10 +1283,7 @@ export function createChurchRoom() {
   let hzR = 0, hzG = 0, hzB = 0
 
   let zb = new Float32Array(0)
-  let rk = new Float32Array(0) // how much of the pixel is the floor's mirror …
-  let rz = new Float32Array(0) // … how far off what it mirrors is
   let cr = new Float32Array(0), cg = new Float32Array(0), cbuf = new Float32Array(0)
-  let qr = new Float32Array(0), qg = new Float32Array(0), qb = new Float32Array(0)
   let bm = new Float32Array(0) // the sun's shafts along the ray, 0 to 1
   let hitS = new Uint8Array(0), hitV = new Uint8Array(0) // the surface each pixel's ray met, and the solid it is of …
   let sunLit = new Uint8Array(0) // … and whether it is in the sun, as light found (sunGot)
@@ -1396,14 +1393,9 @@ export function createChurchRoom() {
     const n = W * H
     if (zb.length < n) {
       zb = new Float32Array(n)
-      rk = new Float32Array(n)
-      rz = new Float32Array(n)
       cr = new Float32Array(n)
       cg = new Float32Array(n)
       cbuf = new Float32Array(n)
-      qr = new Float32Array(n)
-      qg = new Float32Array(n)
-      qb = new Float32Array(n)
       bm = new Float32Array(n)
       hitS = new Uint8Array(n)
       hitV = new Uint8Array(n)
@@ -1419,10 +1411,9 @@ export function createChurchRoom() {
     const v0 = startIn(me.x, me.y, EYE)
 
     // the church itself, a ray for each pixel. First every other pixel each way, traced through the church
-    // (with the sun's shafts along it and, on the floor, what the floor mirrors); then the pixels between
-    // them: where those about one all met the same surface, its ray only needs to find where it leaves that
-    // solid, else it is traced too, and the floor's mirror there is theirs, softened. The first goes a
-    // little past the columns drawn either side, for the pixels between at their edges.
+    // (with the sun's shafts along it); then the pixels between them: where those about one all met the
+    // same surface, its ray only needs to find where it leaves that solid, else it is traced too. The first
+    // goes a little past the columns drawn either side, for the pixels between at their edges.
     for (let pass = 0; pass < 2; pass++) {
       const p0 = pass === 0 ? Math.max(0, c0 - 2) : c0
       const p1 = pass === 0 ? Math.min(W, c1 + 2) : c1
@@ -1496,48 +1487,12 @@ export function createChurchRoom() {
               bm[o] = (lit / 4) * (reach / 80)
             } else bm[o] = bm[((row & ~1) * W) + (col & ~1)]
           } else bm[o] = 0
-          // the polished floor mirrors what is over it
-          rk[o] = 0
-          if (s0 !== S_FLOOR) continue
-          const px = ox + dx * t0
-          const py = oy + dy * t0
-          const k = vv === 2 && Math.hypot(px, py - YX) < 9.4 ? 0.36 : 0.28
-          if (na >= 0) {
-            // the mirror of the pixels about it that mirror anything
-            let m = 0, r = 0, g = 0, b = 0, z = 0
-            for (let q = 0; q < 4; q++) {
-              const p = q === 0 ? na : q === 1 ? nb : q === 2 ? nc : nd
-              if (p < 0 || rk[p] === 0) continue
-              r += qr[p]; g += qg[p]; b += qb[p]; z += rz[p]
-              m++
-            }
-            if (m > 0) {
-              qr[o] = r / m
-              qg[o] = g / m
-              qb[o] = b / m
-              rz[o] = z / m
-              rk[o] = k
-              continue
-            }
-          }
-          ox = px
-          oy = py
-          oz = 1e-4
-          dz = -dz
-          trace(startIn(px, py, 0.5))
-          const t1 = ht
-          shadeHit(t0 + t1)
-          qr[o] = R
-          qg[o] = G
-          qb[o] = B
-          rz[o] = t0 + t1
-          rk[o] = k
         }
       }
     }
 
-    // the furniture, over the church and again in the floor: nearest first, so what it hides is passed over
-    // and not painted, and what is wholly behind the eye left out
+    // the furniture, over the church: nearest first, so what it hides is passed over and not painted, and
+    // what is wholly behind the eye left out
     order.length = 0
     for (let bi = 0; bi < BOXES.length; bi++) {
       const b = BOXES[bi]
@@ -1610,7 +1565,6 @@ export function createChurchRoom() {
           cg[o] = G
           cbuf[o] = B
           zb[o] = tn
-          rk[o] = 0
         }
         // its top, seen from above
         if (EYE > b.h) {
@@ -1630,7 +1584,6 @@ export function createChurchRoom() {
             cg[o] = G
             cbuf[o] = B
             zb[o] = tt
-            rk[o] = 0
           }
         }
         // its underside, seen from below
@@ -1653,41 +1606,18 @@ export function createChurchRoom() {
             zb[o] = tt
           }
         }
-        // its side again, upside down in the floor
-        if (sides && b.z0 < 14) {
-          const m0 = Math.max(0, Math.ceil(cy + ((EYE + b.z0) * focal) / tn - 0.5))
-          const m1 = Math.min(H, Math.ceil(cy + ((EYE + b.h) * focal) / tn - 0.5))
-          for (let row = m0; row < m1; row++) {
-            const o = row * W + col
-            if (rk[o] === 0 || rz[o] <= tn) continue
-            const z = -(EYE + ((cy - row - 0.5) * tn) / focal)
-            const c = b.paint(face, along, z)
-            if (!c) continue
-            shadeBox(c, b.glow, fnx, fny, 0, hx, hy, z, tn)
-            qr[o] = R
-            qg[o] = G
-            qb[o] = B
-            rz[o] = tn
-          }
-        }
       }
     }
 
-    // together: the floor's mirror over the floor, the shafts of sun in the air
+    // the shafts of sun in the air, over the church
     const sr = 92 * sunK
     const sg = 84 * sunK
     const sb = 66 * sunK
     for (let row = 0; row < H; row++) {
       for (let o = row * W + c0, oe = row * W + c1; o < oe; o++) {
-        const k = rk[o]
         let r = cr[o]
         let g = cg[o]
         let b = cbuf[o]
-        if (k > 0) {
-          r += (qr[o] - r) * k
-          g += (qg[o] - g) * k
-          b += (qb[o] - b) * k
-        }
         const s = bm[o]
         if (s > 0) {
           r += sr * s
