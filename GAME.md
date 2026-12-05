@@ -26,6 +26,10 @@ React StrictMode runs the canvas effect twice. `EnzoScene` must call `scene.resi
 | `src/lib/jet-model.ts` | The biplane, built in code by `decodeJet()` as 14 slices of 44 across × 34 along. Palette families: body (blue), accent (yellow wings), metal, and fixed colours. |
 | `src/lib/museum-room.ts` | Inside the museum: one gallery in first person, drawn by its own ray caster. |
 | `src/lib/church-room.ts` | Inside the lake church: nave, chapels, crossing, dome and apse in first person, drawn by its own ray tracer. |
+| `src/lib/library-room.ts` | Inside the library: a vaulted, coffered hall of books in two storeys with an iron gallery, in first person, drawn by its own ray caster. A book stand at the far end opens its book when the man walks up (`nearBook`). |
+| `src/FaustBook.jsx` | The book on the library's stand, laid over the view while the man stands at it (`scene.atBook`): it rises in, its cover swings open, and it closes and sinks away when he walks off. Scaled up by whole screen pixels. |
+| `src/lib/pixel-book.ts` | That book in pixels: a leather binding tooled in gilt, an engraving (`src/assets/spirit-plate.png`, four sepia tones, dithered) on the left page, the verses on the right; the cover drawn a column at a time as it swings. |
+| `src/lib/pixel-font.ts` | A small proportional bitmap font (capitals 5 × 7) for text drawn in pixels, with `measure`, `wrap` and `drawText`. |
 | `src/lib/paintings.ts` | The museum's nine paintings, painted in code as small pixel pictures; the church hangs them too. |
 | `src/lib/cockpit.ts` | The open biplane cockpit, painted once as three depth layers, then shifted each frame with the pilot’s head. Gauges, propeller and stick are drawn live. |
 | `src/lib/gpu-world.ts` | The ground and clouds on the graphics card (WebGL2), read back into the scene's buffers. See "Ground on the GPU". |
@@ -73,6 +77,7 @@ In development the page exposes the scene as `window.enzoScene`:
 
 - `enzoScene.groundStats`: where the ground is drawn, its average ms, the step count, and the GPU's own times (`setup`, `shade`, `read`).
 - `enzoScene.compareGround()`: the next frame is drawn both ways. `enzoScene.groundDiff` then counts the pixels whose colour or depth differ. Expect 0 to 3 (float rounding); a facade seen head-on and close can show a few dozen more, where the edge of a band falls right on a row of pixels.
+- `enzoScene.visit('museum' | 'church' | 'library')`: put the man inside at the door. `enzoScene.roomMe` is where he stands in it (`{ x, y, yaw }`, to read or move).
 
 Projection, used everywhere (`project` and the jet slices):
 

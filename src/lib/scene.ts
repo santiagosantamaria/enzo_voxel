@@ -9845,6 +9845,16 @@ export function createScene(initial) {
       setPhase(easeDay(dayLin))
       rebuildPalettes(false)
     },
+    /** debugging: put the man inside 'museum', 'church' or 'library', at its door */
+    visit(name) {
+      if (!onFoot) toggleFoot()
+      if (!onFoot) return
+      if (name === 'church' && church) enterChurch()
+      else if (name === 'library' && library) enterLibrary()
+      else if (name === 'museum') enterMuseum()
+    },
+    /** debugging: where the man stands in the room he is in ({ x, y, yaw }, to read or move) */
+    get roomMe() { return onFoot && indoors ? roomNow.me : null },
     /** heading for night (or there) */
     get night() { return dayGoal > 0.5 },
     get phase() { return phase },
@@ -9866,6 +9876,8 @@ export function createScene(initial) {
       if (roomNow === libraryRoom) return 'library'
       return 'museum'
     },
+    /** in the library, standing at the book stand: the book on it is open to read */
+    get atBook() { return onFoot && indoors && !devOn && roomNow === libraryRoom && libraryRoom.nearBook },
     get aboard() { return aboard >= 0 },
     get footView() { return footView === 1 ? 'first' : 'above' },
     /** the boat you are in is under way */

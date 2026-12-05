@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createScene, DEFAULT_PARAMS } from './lib/scene.ts'
 import { createFlameLayer } from './lib/flame-layer.ts'
 import { createGpuWorld } from './lib/gpu-world.ts'
+import FaustBook from './FaustBook.jsx'
 
 const KEYS = Object.keys(DEFAULT_PARAMS)
 
@@ -68,6 +69,8 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const [footView, setFootView] = useState('above')
   const [canBoard, setCanBoard] = useState(false) // a boat in reach on foot, or a shore aboard
   const [indoors, setIndoors] = useState(null) // inside the museum or the church: 'museum', 'church' or null
+  const [atBook, setAtBook] = useState(false) // in the library, standing at the book stand
+  const atBookRef = useRef(false)
   const [devView, setDevView] = useState(false) // the developer view's free camera
   const [devClouds, setDevClouds] = useState(false) // … and whether it shows the clouds (C)
   const indoorsRef = useRef(null)
@@ -218,6 +221,10 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       if (scene.indoorsAt !== indoorsRef.current) {
         indoorsRef.current = scene.indoorsAt
         setIndoors(scene.indoorsAt)
+      }
+      if (scene.atBook !== atBookRef.current) {
+        atBookRef.current = scene.atBook
+        setAtBook(scene.atBook)
       }
       if (sailCueRef.current && (scene.sailing || !scene.aboard)) {
         sailCueRef.current = false
@@ -586,8 +593,8 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const footHint = !onFoot ? null
     : indoors
       ? (buttons
-        ? `Drag to walk round the ${indoors === 'church' ? 'church' : 'gallery'} · Walk out by the door · Fly back to the plane`
-        : 'W S walk · A D step aside · ← → turn · Walk out by the door · V back to the plane')
+        ? `Drag to walk round the ${indoors === 'church' ? 'church' : indoors === 'library' ? 'library' : 'gallery'}${indoors === 'library' ? ' · Walk up to the book stand to read' : ''} · Walk out by the door · Fly back to the plane`
+        : `W S walk · A D step aside · ← → turn${indoors === 'library' ? ' · Walk up to the book stand to read' : ''} · Walk out by the door · V back to the plane`)
     : buttons
       ? (aboard
         ? `Tap to sail or stop · Drag the way to steer · Ashore near land · View for ${footView === 'first' ? 'overhead' : 'first person'} · Fly back to the plane`
@@ -664,6 +671,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
           style={{ left: STICK_R - 17, top: STICK_R - 17, width: 34, height: 34 }}
         />
       </div>
+      <FaustBook reading={atBook} />
       {showHint && (
         <div
           className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-opacity duration-700 ${!devView && (buttons || hint.mode === 'cockpit' || (onFoot && (footView === 'first' || indoors))) ? 'top-4' : 'bottom-4'}`}

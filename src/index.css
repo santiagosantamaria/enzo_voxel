@@ -29,3 +29,17 @@ body,
     color: #ffe07a;
   }
 }
+
+/* ── the book on the library's stand (FaustBook.jsx): it rises in and sinks away; the rest is pixels ── */
+.faust-lift {
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.faust-lift.is-out {
+  opacity: 0;
+  transform: translateY(7vh);
+}
+@media (prefers-reduced-motion: reduce) {
+  .faust-lift {
+    transition-duration: 0.01s;
+  }
+}
