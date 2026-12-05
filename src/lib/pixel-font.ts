@@ -74,6 +74,18 @@ export const LINE = 10 // from one baseline to the next
 const glyph = (ch) => G[ch] || G['?']
 const width = (ch) => (ch === ' ' ? SPACE : glyph(ch)[0].length)
 
+/** how wide one character is, in pixels */
+export function charWidth(ch) {
+  return width(ch)
+}
+/** whether pixel (c, r) of ch is ink; r 0 is the top of the capitals */
+export function glyphInk(ch, c, r) {
+  const rows = glyph(ch)
+  if (r < 0 || r >= rows.length) return false
+  const row = rows[r]
+  return c >= 0 && c < row.length && row[c] === '#'
+}
+
 /** how wide s is in pixels, a letter apart (spread: the extra pixels between letters) */
 export function measure(s, spread = 0) {
   let w = 0

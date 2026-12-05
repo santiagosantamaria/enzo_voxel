@@ -1,3 +1,5 @@
+import { charWidth, glyphInk, measure } from './pixel-font.ts'
+
 // Inside the library: one long hall, seen in first person, after the baroque reading rooms of Rome. Dark
 // walnut cases of books line the two long walls and the far end in two storeys. The lower cases stand
 // forward, divided into bays by fluted pilasters with carved consoles, and carry a gallery with a wrought-
@@ -5,7 +7,8 @@
 // their own. Over the cornice a shallow barrel vault, cream, with octagonal coffers and rosettes, and a
 // strip of daylight along each side where it springs from the walls. The far end holds a painted lunette.
 // A long table runs down the middle with green chairs along it, and between the table and the far end a
-// wooden book stand holds an open book: walk up to it and the book opens; walk away and it closes. A lit
+// wooden book stand holds an open book: walk up to it and the book opens; walk away, or turn, and it closes
+// before the view may turn. A lit
 // iron lantern stands beside it, glowing at the far end of the hall to draw the eye there. The
 // floor is terracotta in herringbone. The door out is in the middle of the near wall.
 //
@@ -205,7 +208,8 @@ for (const [sx, sy] of [[TX0, TY0], [TX1, TY0], [TX0, TY1], [TX1, TY1], [TX0, 21
   add({ x0: sx - 0.18, x1: sx + 0.18, y0: sy - 0.18, y1: sy + 0.18, z0: 0, h: 1.42, c: WOOD_DK, top: WOOD }, false)
 }
 for (const side of [-1, 1]) {
-  const cx = side < 0 ? 7.15 : 16.85
+  // tucked under the top: the back stands just clear of it, so the aisle is the table's own width
+  const cx = side < 0 ? TX0 - 0.18 + 0.42 : TX1 + 0.18 - 0.42
   for (const cy of [14.2, 18.6, 23.4, 27.8]) {
     const x0 = cx - 0.42
     const x1 = cx + 0.42
@@ -245,6 +249,38 @@ add({ x0: LX - 0.24, x1: LX + 0.24, y0: LY - 0.24, y1: LY + 0.24, z0: 0.55, h: 3
 add({ x0: LX - 1.1, x1: LX + 1.1, y0: LY - 0.65, y1: LY + 0.65, z0: 3.0, h: 3.35, c: WOOD_HI, top: WOOD }, true)
 add({ x0: LX - 1.1, x1: LX + 1.1, y0: LY - 0.65, y1: LY - 0.45, z0: 3.35, h: 3.72, c: WOOD_HI, top: WOOD_HI }, false)
 add({ x0: LX - 1.1, x1: LX + 1.1, y0: LY + 0.52, y1: LY + 0.65, z0: 3.35, h: 3.46, c: WOOD_HI, top: WOOD_HI }, false)
+
+// the motto on the front of the desk, in the same pixel capitals as the book, facing the door
+const MOTTO = 'SCIENTIA POTENTIA EST'
+const MOTTO_W = measure(MOTTO)
+const MOTTO_PX = 1.96 / MOTTO_W
+const MOTTO_INK = new Uint8Array(MOTTO_W * 7)
+const MOTTO_Z = 3.175 + (7 * MOTTO_PX) / 2 // top of the capitals, centred on the front
+{
+  let x = 0
+  for (let i = 0; i < MOTTO.length; i++) {
+    const ch = MOTTO[i]
+    const w = charWidth(ch)
+    if (ch !== ' ') {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < w; c++) if (glyphInk(ch, c, r)) MOTTO_INK[r * MOTTO_W + x + c] = 1
+      }
+    }
+    x += w + 1
+  }
+}
+const MOTTO_X = LX - (MOTTO_W * MOTTO_PX) / 2
+function mottoPaint(xFace, along, z) {
+  if (xFace) return put(WOOD_HI)
+  const col = Math.floor((along - MOTTO_X) / MOTTO_PX)
+  const row = Math.floor((MOTTO_Z - z) / MOTTO_PX)
+  if (col >= 0 && col < MOTTO_W && row >= 0 && row < 7 && MOTTO_INK[row * MOTTO_W + col]) return put([36, 20, 12])
+  return put(WOOD_HI)
+}
+add({
+  x0: LX - 1.05, x1: LX + 1.05, y0: LY + 0.66, y1: LY + 0.74,
+  z0: 3.04, h: 3.31, c: WOOD_HI, top: WOOD_HI, paint: mottoPaint,
+}, false)
 
 // the book: a block of pages on each side of the spine, and the front cover, which swings over from the
 // right to the left as the book opens, drawn as four short pieces along the board
@@ -391,6 +427,7 @@ export function createLibraryRoom() {
   let zb = new Float32Array(0)
   let bookK = 0 // how open the book on the stand is
   let near = false
+  let dismissed = false // he turned: the book stays shut until he leaves the stand and comes back
   let clock = 0
   let dirty = true // something in the hall has changed (the book): draw it again
 
@@ -405,6 +442,7 @@ export function createLibraryRoom() {
     me.y = LD - 1.6
     me.yaw = 0
     near = false
+    dismissed = false
     bookK = 0
     poseBook(0)
     dirty = true
@@ -413,7 +451,11 @@ export function createLibraryRoom() {
   /** walk: turn and move from -1 to 1. True when the man has walked out through the door. */
   function step(dt, turn, move, side = 0) {
     clock += dt
-    near = Math.hypot(me.x - LX, me.y - LY) < READ_R
+    const at = Math.hypot(me.x - LX, me.y - LY) < READ_R
+    if (!at) dismissed = false
+    // turning shuts the book first; the view does not turn until it is shut
+    if (turn !== 0 && bookK > 0) dismissed = true
+    near = at && !dismissed
     const goal = near ? 1 : 0
     if (bookK !== goal) {
       // as long as the book on the page takes: about a second either way
@@ -421,7 +463,7 @@ export function createLibraryRoom() {
       poseBook(bookK * bookK * (3 - 2 * bookK))
       dirty = true
     }
-    me.yaw += turn * TURN * dt
+    if (bookK === 0) me.yaw += turn * TURN * dt
     if (move === 0 && side === 0) return false
     const sn = Math.sin(me.yaw)
     const cs = Math.cos(me.yaw)
@@ -533,7 +575,7 @@ export function createLibraryRoom() {
   }
 
   function wallAt(w, u, z) {
-    const len = w & 1 ? LD : LW
+    const span = w & 1 ? LD : LW
     if (z > ZS) {
       // above the cornice: only an end wall, inside the vault's arch
       const du = u - LW / 2
@@ -563,7 +605,7 @@ export function createLibraryRoom() {
         return
       }
       // the door wall has one storey of books, the gallery's height
-      const post = Math.abs(du - 2.4) < 0.45 || u < 1.8 || u > len - 1.8
+      const post = Math.abs(du - 2.4) < 0.45 || u < 1.8 || u > span - 1.8
       if (post && z < 12.15) {
         set(Math.abs(u * 8 - Math.round(u * 8)) < 0.18 ? WOOD_DK : WOOD)
         return
@@ -647,8 +689,8 @@ export function createLibraryRoom() {
       (clamp(g * (1 + 0.35 * f) + 46 * f, 0, 255) << 8) |
       clamp(r * (1 + 0.45 * f) + 72 * f, 0, 255)) >>> 0
 
-  /** the hall at W × H into fb and its depths into zb, the lantern's light held steady */
-  function draw(fb, W, H, night, zb) {
+  /** columns c0 to c1 of the hall at W × H into fb, and their depths into zb. A box behind the eye is left out. */
+  function draw(fb, W, H, night, zb, c0, c1) {
     dark = clamp(night, 0, 1)
     skyC = [200 + (24 - 200) * dark, 222 + (34 - 222) * dark, 240 + (70 - 240) * dark]
     glowC = [252 + (40 - 252) * dark, 248 + (54 - 248) * dark, 236 + (96 - 236) * dark]
@@ -690,8 +732,11 @@ export function createLibraryRoom() {
       VC1[nv] = Math.ceil(hi) + 1
       nv++
     }
-    zb.fill(1e9)
-    for (let col = 0; col < W; col++) {
+    for (let row = 0; row < H; row++) {
+      const o = row * W + c0
+      zb.fill(1e9, o, o + (c1 - c0))
+    }
+    for (let col = c0; col < c1; col++) {
       const cam = (2 * (col + 0.5)) / W - 1
       const dx = fx + rx * cam
       const dy = fy + ry * cam
@@ -845,67 +890,70 @@ export function createLibraryRoom() {
     }
   }
 
-  // The last frame is kept while nothing changes: standing still, only the glow is laid on again. Walking,
-  // where a whole frame would take longer than FULL_MS on this machine, the hall is drawn at half size and
-  // doubled, and sharpened as soon as he stops.
-  const FULL_MS = 12
-  let frame = new Uint32Array(0)
-  let half = new Uint32Array(0)
-  let zbHalf = new Float32Array(0)
-  let fW = 0
-  let fH = 0
+  // The hall is drawn whole, at one fixed size, and scaled up, so full screen costs the same as a window.
+  // Turning draws that picture again. What is behind the eye is never drawn.
+  const CAP_W = 240
+  const CAP_H = 150
+  let picture = new Uint32Array(0)
+  let glowed = new Uint32Array(0)
+  let pw = 0
+  let ph = 0
   let fX = NaN
   let fY = NaN
   let fYaw = NaN
   let fNight = -1
-  let soft = false // the kept frame is the half-size one
-  let msPerPx = 0 // how long a pixel takes to draw here: quick to fall, slow to rise
+  let scaled = new Uint32Array(0)
+  let sW = 0
+  let sH = 0
+  let scaledNew = true
+
+  /** the size the hall is drawn at: never larger than the caps, the same shape as the screen */
+  function viewSize(W, H) {
+    const s = Math.min(1, CAP_W / W, CAP_H / H)
+    return [Math.max(8, Math.round(W * s)), Math.max(8, Math.round(H * s))]
+  }
 
   function render(fb, W, H, night) {
-    const n = W * H
-    if (fW !== W || fH !== H) {
-      frame = new Uint32Array(n)
-      zb = new Float32Array(n)
-      fW = W
-      fH = H
-      dirty = true
+    const [w, h] = viewSize(W, H)
+    if (pw !== w || ph !== h) {
+      picture = new Uint32Array(w * h)
+      glowed = new Uint32Array(w * h)
+      zb = new Float32Array(w * h)
+      pw = w
+      ph = h
+      fX = NaN
+      scaledNew = true
     }
     const nq = Math.round(clamp(night, 0, 1) * 60) / 60 // the hour, in steps too small to see
-    const moved = me.x !== fX || me.y !== fY || me.yaw !== fYaw
-    if (moved || dirty || soft || nq !== fNight) {
-      if (moved && msPerPx * n > FULL_MS && W >= 4 && H >= 4) {
-        const w = W >> 1
-        const h = H >> 1
-        if (half.length !== w * h) {
-          half = new Uint32Array(w * h)
-          zbHalf = new Float32Array(w * h)
-        }
-        draw(half, w, h, nq, zbHalf)
-        for (let row = 0; row < H; row++) {
-          const src = Math.min(h - 1, row >> 1) * w
-          const dst = row * W
-          for (let col = 0; col < W; col++) {
-            const q = src + Math.min(w - 1, col >> 1)
-            frame[dst + col] = half[q]
-            zb[dst + col] = zbHalf[q]
-          }
-        }
-        soft = true
-      } else {
-        const t0 = performance.now()
-        draw(frame, W, H, nq, zb)
-        const per = (performance.now() - t0) / n
-        msPerPx = !msPerPx || per < msPerPx ? per : msPerPx + (per - msPerPx) * 0.25
-        soft = false
-      }
+    if (me.x !== fX || me.y !== fY || me.yaw !== fYaw || nq !== fNight || dirty) {
       fX = me.x
       fY = me.y
       fYaw = me.yaw
       fNight = nq
       dirty = false
+      draw(picture, w, h, nq, zb, 0, w)
+      scaledNew = true
     }
-    fb.set(frame)
-    halo(fb, W, H)
+    if (sW !== W || sH !== H) {
+      scaled = new Uint32Array(W * H)
+      sW = W
+      sH = H
+      scaledNew = true
+    }
+    if (scaledNew) {
+      glowed.set(picture)
+      halo(glowed, w, h)
+      if (w === W && h === H) scaled.set(glowed)
+      else {
+        for (let row = 0; row < H; row++) {
+          const sy = Math.min(h - 1, (row * h / H) | 0) * w
+          const dy = row * W
+          for (let col = 0; col < W; col++) scaled[dy + col] = glowed[sy + Math.min(w - 1, (col * w / W) | 0)]
+        }
+      }
+      scaledNew = false
+    }
+    fb.set(scaled)
   }
 
   /** draw the hall a few times, small, so the browser has made its code quick before anyone walks in */
@@ -920,7 +968,7 @@ export function createLibraryRoom() {
       me.x = x
       me.y = y
       me.yaw = yaw
-      draw(f, w, h, 0, z)
+      draw(f, w, h, 0, z, 0, w)
       halo(f, w, h)
     }
     Object.assign(me, keep)
