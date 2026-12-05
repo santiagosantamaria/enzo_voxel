@@ -1,7 +1,7 @@
 // Inside the lake church: a nave of four bays with a chapel off each side of every bay, a crossing under a
 // dome on a drum with an arm of the transept either side of it, and a raised presbytery ending in an apse,
 // after the churches of Lake Como's western shore rebuilt in the Renaissance manner. Pilasters with gilt
-// Corinthian capitals and panels of painted rosettes carry a gilt entablature; over it a barrel vault painted
+// Corinthian capitals and panels of gilt candelabra on ivory carry a gilt entablature; over it a barrel vault painted
 // deep blue with a gilt lattice, a painting in the middle of each bay and a lunette window over each chapel.
 // The pendentives hold four painted roundels, the dome a sky with a ring of saints round a golden glory
 // under the lantern; the apse has a painted half dome over walls of beige and pink courses, and windows of
@@ -109,9 +109,7 @@ const CREAM_DK = [206, 190, 160]
 const CREAM_HI = [250, 244, 228]
 const STUCCO = [230, 210, 176]
 const PINK = [214, 158, 146]
-const PINK_DK = [184, 124, 114]
 const GREY_M = [150, 148, 156]
-const PANEL = [172, 168, 176]
 const WHITE_M = [234, 228, 214]
 const GREY_F = [182, 180, 186]
 const RED_M = [168, 76, 68]
@@ -172,7 +170,6 @@ const LANTERN_DAY = [255, 246, 220], LANTERN_NIGHT = [30, 40, 72]
 const SKY_DEEP = [66, 102, 172], SKY_PALE = [172, 198, 228], SKY_GLORY = [250, 224, 150]
 const GOLD_PALE = [252, 238, 196]
 const GLASS_ROW = [3, 2, 0]
-const LOBE_U = [0.27, -0.27, 0, 0], LOBE_W = [0, 0, 0.27, -0.27] // a quatrefoil's four lobes
 const PC = [0, 0, 0] // the colour a painted box face gives back
 const put = (c, k = 1) => {
   PC[0] = c[0] * k
@@ -691,7 +688,63 @@ function giltK(s, z) {
   return v > 0.95 ? GOLD_HI : v < -0.95 ? GOLD_DK : GOLD
 }
 const plain = (c) => () => put(c)
-/** a pilaster's shaft: a grey marble base, and on its face a panel of pink quatrefoils on grey in a gilt frame */
+const IVORY = [244, 234, 212]
+const SERENA = [124, 130, 140] // pietra serena, the grey stone of the Florentine churches
+const frac = (v) => v - Math.floor(v)
+const CAND_H = (17.46 - 2.34) / 5 // the candelabra ornament repeats five times up a pilaster
+/**
+ * a candelabra in gilt relief, as on the pilasters of the Renaissance: a fluted vase on the stem, acanthus
+ * tendrils curling out of it into volutes, a cup with a palmette rising from it, and beads hanging either
+ * side. u across from the middle, y up one repeat; null where the ivory ground shows.
+ */
+function candelabra(u, y) {
+  const a = Math.abs(u)
+  if (a < 0.05) return a < 0.022 ? GOLD_HI : GOLD
+  // the vase: a foot, a fluted belly, a neck and a lip
+  if (y < 0.75) {
+    const hw = y < 0.08 ? 0.24 : y < 0.16 ? 0.09 : y < 0.6 ? 0.09 + 0.3 * Math.sin((Math.PI * (y - 0.16)) / 0.44) : y < 0.68 ? 0.09 : 0.2
+    if (a < hw) {
+      if (a > hw - 0.035 || (y > 0.16 && y < 0.6 && Math.abs(y - 0.38) < 0.018)) return GOLD_DK
+      if (y > 0.16 && y < 0.6) return Math.sin(u * 46) > 0.3 ? GOLD_HI : u > 0 ? GOLD_DK : GOLD
+      return u < 0 ? GOLD_HI : GOLD
+    }
+    return null
+  }
+  // tendrils out of the vase's lip, sweeping up and out into a volute on each side, curling two turns in
+  if (a < 0.5 && a > 0.04 && Math.abs(y - (0.78 + 1.9 * a * a)) < 0.05) return a > 0.3 ? GOLD : u < 0 ? GOLD_HI : GOLD
+  const vx = a - 0.6
+  const vy = y - 1.38
+  const vr = Math.hypot(vx, vy)
+  if (vr < 0.26) {
+    if (vr < 0.05) return GOLD_HI
+    const turn = (Math.atan2(vy, vx) + Math.PI) / (2 * Math.PI)
+    for (let k = 0; k < 2; k++) {
+      const rs = 0.05 + 0.095 * (turn + k)
+      if (Math.abs(vr - rs) < 0.032) return vr > rs ? GOLD_DK : GOLD
+    }
+  }
+  // an acanthus leaf on each tendril, pointing up and out
+  const lx = (a - 0.22 - (y - 1.0) * 0.25) / 0.075
+  const ly = (y - 1.08) / 0.17
+  const leaf = lx * lx + ly * ly
+  if (leaf < 1) return leaf > 0.55 ? GOLD_DK : GOLD
+  // a cup on the stem, and a palmette fanning out of it
+  if (y > 1.62 && y < 1.92 && a < 0.06 + ((y - 1.62) / 0.3) * 0.24) return y > 1.86 ? GOLD_DK : u < 0 ? GOLD_HI : GOLD
+  const pr = Math.hypot(u, y - 1.92)
+  if (y > 1.92 && pr < 0.58) {
+    const ang = Math.atan2(u, y - 1.92)
+    if (Math.abs(ang) < 1.3 && Math.cos(ang * 9) > 0.1 + pr * 0.6) return pr < 0.2 ? GOLD_HI : GOLD
+    if (Math.abs(pr - 0.58) < 0.03 && Math.abs(ang) < 1.3) return GOLD_DK
+  }
+  // beads hanging on cords
+  if (Math.abs(a - 0.74) < 0.014 && y > 2.32 && y < 2.92) return GOLD_DK
+  const br = Math.hypot(a - 0.74, y - 2.26)
+  if (br < 0.075) return br < 0.035 ? GOLD_HI : GOLD
+  const br2 = Math.hypot(a - 0.74, y - 2.08)
+  if (br2 < 0.05) return GOLD
+  return null
+}
+/** a pilaster's shaft: a grey marble base, and on its face a candelabra in gilt on ivory, in a gilt frame lined with grey stone */
 function pilasterPaint(mid) {
   return (face, along, z) => {
     if (z < 1.6) return put(z > 1.32 || z < 0.25 ? CREAM : GREY_M)
@@ -701,17 +754,11 @@ function pilasterPaint(mid) {
     const U = Math.abs(u)
     if (U < 1.12 && z > 2.2 && z < 17.6) {
       if (U > 0.98 || z < 2.34 || z > 17.46) return put(GOLD)
-      const q = (z - 2.34) / 1.52
-      const w = (q - Math.floor(q) - 0.5) * 1.52
-      // four round lobes about the middle of each, a gilt bud at its heart
-      const r0 = Math.hypot(u, w)
-      if (r0 < 0.12) return put(GOLD_HI)
-      for (let q = 0; q < 4; q++) {
-        const r = Math.hypot(u - LOBE_U[q], w - LOBE_W[q])
-        if (r < 0.25) return put(r > 0.2 ? PINK_DK : PINK)
-      }
-      if (Math.abs(w) > 0.7) return put(GOLD_DK, 0.9)
-      return put(PANEL)
+      if (U > 0.88 || z < 2.44 || z > 17.36) return put(SERENA)
+      const c = candelabra(u, frac((z - 2.44) / CAND_H) * CAND_H)
+      if (c) return put(c)
+      // the ivory ground, a little sunk towards its edges
+      return put(IVORY, 0.97 - U * 0.05)
     }
     return put(CREAM)
   }
@@ -738,10 +785,15 @@ function woodPaint(face, along, z) {
   return put(g > 0.75 ? WOOD_HI : g < -0.8 ? WOOD_DK : WOOD)
 }
 const woodTop = (x, y) => put(Math.sin(x * 6 + Math.sin(y * 4)) > 0.7 ? WOOD_HI : WOOD, 1.04)
+/** polished marble: a soft cloud in the stone, and a few fine veins running across it on the slant */
 function marblePaint(c) {
   return (face, along, z) => {
-    const v = Math.sin(along * 4 + z * 3 + Math.sin(z * 5 + along * 2) * 2)
-    return put(v > 0.88 ? WHITE_M : c, v < -0.7 ? 0.9 : 1)
+    const cloud = 0.97 + 0.03 * Math.sin(along * 1.7 + z * 0.9 + Math.sin(z * 1.3) * 1.5)
+    const v = along * 0.9 + z * 0.55 + 0.35 * Math.sin(along * 2.3 - z * 1.6) + 0.15 * Math.sin(z * 5.1 + along * 3.7)
+    const f = Math.abs(frac(v * 0.6) - 0.5)
+    if (f < 0.018) return put(c, 0.8)
+    if (f < 0.03) return put(c, 0.9)
+    return put(c, cloud)
   }
 }
 const marbleWhite = marblePaint(WHITE_M)
@@ -887,9 +939,14 @@ function buildFurniture() {
     const d = (y - 91) / 1.6
     return put(Math.abs(c - Math.round(c)) < 0.06 || Math.abs(d - Math.round(d)) < 0.08 ? GOLD : WOOD, 0.85)
   })
+  // fluted piers of grey stone, a moulded base, a gilt necking and capital
   pair(4.6, 5.4, 90.6, 91.4, 0, 12.4, (face, along, z) => {
-    if (z < 1.0 || z > 11.6) return put(z > 11.6 ? GOLD : CREAM)
-    return marbleGrey(face, along, z)
+    if (z > 11.6) return put(z > 12.15 ? GOLD_HI : giltK(along, z))
+    if (z > 11.0) return put(z > 11.45 ? GOLD_DK : z < 11.12 ? GOLD : SERENA, 1.05)
+    if (z < 1.0) return put(CREAM, z < 0.3 ? 0.9 : Math.abs(z - 0.62) < 0.08 ? 0.86 : 1)
+    if (z < 1.25) return put(SERENA, z < 1.08 ? 1.12 : 1)
+    const f = Math.abs(frac(along * 6.25) - 0.5)
+    return f < 0.3 ? put(SERENA, 0.82 + f * 0.4) : put(SERENA, 1.14)
   })
   solid(4.6, 5.4, 90.6, 91.4)
   // the pews, either side of the middle aisle, facing the altar: a kneeler, a seat, a back, carved ends
