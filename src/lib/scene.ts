@@ -5341,8 +5341,8 @@ export function createScene(initial) {
 
   // The library: inland of the bay the church shares with the nearby villas, up the hill from the middle of
   // that shore, far enough that the water stays well clear of its grounds. Its door faces back down toward the
-  // water. Open grass all round it, as the hills have, a Roman urn either side of the way in, cypresses down
-  // the sides, and a gravel path on to the nearest villa.
+  // water. Open grass all round it, as the hills have, a Roman urn either side of the way in, and cypresses
+  // down the sides; no path leads to it, the hill's grass runs up to its walls.
   function placeLibrary() {
     library = null
     let ox = church ? church.x : spawnX
@@ -5444,14 +5444,11 @@ export function createScene(initial) {
       }
     }
     clearRound(cell, -12, 12, -10, 18, CLEARING)
-    const near = nearestVilla(cx, cy)
-    const [px, py] = at(0, -11)
-    const pathN = near ? gravelPath(Math.floor(px), Math.floor(py), near[0], near[1], base, PATH_CLEAR) : 0
     library = { x: cx + 0.5, y: cy + 0.5, z: base, yaw }
     monumentModel(M, 0)
     monumentModel(M, 1)
     worldLog.info('library', {
-      at: [cx, cy], shore, path: pathN,
+      at: [cx, cy], shore,
       fromChurch: church ? Math.round(Math.hypot(wrapDelta(church.x, cx), wrapDelta(church.y, cy))) : null,
     })
   }
