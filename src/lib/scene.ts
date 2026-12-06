@@ -549,6 +549,8 @@ const YACHT_COL = [
   [178, 178, 172], [132, 180, 152], [98, 86, 60],
   // red flowers in the church's Roman urns
   [198, 46, 52],
+  // the library's walls: a honey limestone, and the darker lines of its joints
+  [214, 188, 142], [166, 142, 106],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -595,8 +597,10 @@ const YM_GRANITE = 60
 const YM_POND = 61
 const YM_PATINA = 62
 const YM_BLOSSOM = 63
-const YM_GLASS = 64
-const YM_LAMP = 65
+const YM_ASHLAR = 64
+const YM_ASHLAR_J = 65
+const YM_GLASS = 66
+const YM_LAMP = 67
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -2099,157 +2103,665 @@ function foArbour(a, f, z) {
 }
 
 // ── The library: one on the map, inland of the bay where the church and the villas stand, a palazzo of two
-// storeys in the Renaissance manner. Limestone, a portico of four columns under a pediment, arched windows
-// on the ground floor and rectangular ones above, a balustrade along the roof, steps up to a wood door.
-// About 18 across and 13 tall. libraryAt(a, f, z) as chapelAt: across, forward (the door is at +f), up.
-// Inside it is one hall (library-room.ts), entered by its door.
-const LB_W = 9
-const LB_BACK = 6
-const LB_FACE = 5.15
-const LB_TOP = 13.2
-const LB_COLS = [-3.35, -1.12, 1.12, 3.35]
-const LB_COL_F = 6.55
-const LB_DOOR_F = 8.35
+// storeys in the Renaissance manner, after an elevation drawing of one. A ground floor of rusticated
+// travertine on a granite plinth: arched windows under keystones, a blind arch at either end, a lantern on
+// the wall either side of a portico of four Corinthian columns under a pediment carved with a cartouche and
+// a garland, and steps up to the wood door under its fanlight. A string course, then the upper floor in
+// limestone: arched windows in aedicules (colonnettes, a pediment, a balustered balcony) with a round window
+// beyond each, and in the middle four pilasters round a framed window. Rusticated piers at the corners, an
+// entablature with consoles under a deep cornice, a balustrade all round; behind it a hipped roof of
+// terracotta and, over the middle, a cupola: an arcaded drum under a ribbed lead dome. About 19 across and
+// 16.3 to the cupola's tip. libraryAt(a, f, z) as chapelAt: across, forward (the door is at +f), up. Inside
+// it is one hall (library-room.ts), entered by its door.
+const LB_W = 9.35 // the walls' faces: across, …
+const LB_BACK = 6 // … behind …
+const LB_FACE = 5.15 // … and in front
+const LB_PIER = 0.15 // how far the corner piers stand proud of them
+const LB_TOP = 16.3
+const LB_STRING = 4.95 // the string course between the floors
+const LB_ENT = 9.66 // the entablature, from here …
+const LB_CORNICE = 10.54 // … to the top of its cornice
+const LB_MID = (LB_FACE - LB_BACK) / 2 // the middle, front to back, under the cupola
+const LB_COLS = [1.3, 3.7] // the portico's columns, out from the middle …
+const LB_COL_F = 6.5 // … and forward
+const LB_DOOR_F = 8.35 // the foot of the steps
+/** the top of the portico's floor, or of the step, at f in front of the face */
 function libStep(f) {
-  if (f <= 6.4) return 0.62
-  if (f <= 7.25) return 0.36
-  if (f <= 8.1) return 0.16
+  if (f <= 7.1) return 0.82
+  if (f <= 7.5) return 0.62
+  if (f <= 7.9) return 0.41
+  return f <= LB_DOOR_F ? 0.2 : 0
+}
+/**
+ * an arched opening, w across from its middle, hw half its width, from z0 up to the arch springing at spring:
+ * 1 in it, 3 on its keystone, 2 on the stone round it, 0 none of these
+ */
+function libArch(w, hw, z, z0, spring) {
+  const W = Math.abs(w)
+  const r2 = W * W + (z - spring) ** 2
+  if (z > z0 && (z < spring ? W < hw : r2 < hw * hw)) return 1
+  const crown = spring + hw
+  if (z > crown - 0.05 && z < crown + 0.45 && W < 0.15 + (z - crown) * 0.25) return 3
+  const ho = hw + 0.16
+  if (z > z0 && (z < spring ? W < ho : r2 < ho * ho)) return 2
   return 0
 }
-/** an opening in the front wall: a material, or 0 where it is cut back, or −1 where the wall is solid */
-function libFrontOpen(a, A, f, z) {
-  if (f < LB_FACE - 0.45) return -1
-  if (A < 1.2 && z > 0.45 && z < 4.25) {
-    const over = z > 3.25 && A * A + (z - 3.25) ** 2 > 0.95
-    if (!over) return f > LB_FACE - 0.12 ? YM_WOOD : 0
+/**
+ * a baluster's material at u along a balustrade, or 0 between them; in the coarser models, where they
+ * would break up, a band set back between base and rail, in shadow
+ */
+function libBaluster(u, dp, front, g) {
+  if (g >= 0.25) return dp < front + 0.04 ? 0 : YM_ASHLAR_J
+  return Math.abs(u - Math.round(u / 0.24) * 0.24) < 0.06 ? YM_TRAV : 0
+}
+/**
+ * an aedicule on the upper floor round an arched window, w across from its middle: a balustered balcony
+ * under it, a colonnette either side, an entablature and a pediment over them. Its material, 0 where it is
+ * open, or −1 where it is the plain wall
+ */
+function libAedicule(w, dp, z, g) {
+  const W = Math.abs(w)
+  if (z < 5.93 && W < 0.88) {
+    if (dp >= 0) return -1
+    if (dp < -0.3) return 0
+    if (z < 5.42 || z > 5.8) return YM_TRAV
+    return libBaluster(w, dp, -0.3, g)
   }
-  const bay = Math.abs(A - 6.6)
-  if (bay < 1.05 && z > 1.2 && z < 4.35) {
-    const inArch = z < 3.2 ? bay < 0.72 : bay * bay + (z - 3.2) ** 2 < 0.72 ** 2
-    if (inArch) return f > LB_FACE - 0.16 ? YM_WINDOW : 0
+  const k = libArch(w, 0.54, z, 6.06, 7.64)
+  if (k === 1) return dp < 0.18 ? 0 : YM_WINDOW
+  if (Math.abs(W - 1.0) < 0.15 && z > 5.95 && z < 8.55) return dp < -0.15 ? 0 : z > 8.4 ? YM_RELIEF : YM_TRAV
+  if (z > 8.55 && z < 8.77 && W < 1.33) return dp < -0.2 ? 0 : YM_TRAV
+  const half = 1.33 - (z - 8.77) * 2.05
+  if (z >= 8.77 && W < half) {
+    const edge = W > half - 0.22 || z < 8.9
+    return dp < (edge ? -0.2 : -0.08) ? 0 : edge ? YM_CREAM : YM_TRAV
   }
-  if (z > 6.2 && z < 8.65 && (bay < 0.72 || (A > 0.6 && A < 2.35))) return f > LB_FACE - 0.16 ? YM_WINDOW : 0
+  if (k) return dp < -0.06 ? 0 : YM_CREAM
   return -1
 }
-function libPortico(a, f, z) {
+/** the front (kind 0) or the back (1), u across it: its material, 0 where it is open, or −1 where it is plain wall */
+function libFront(kind, u, U, dp, z, g) {
+  if (z < LB_STRING) {
+    // a blind arch at either end
+    let w = U - 7.85
+    if (Math.abs(w) < 0.8) {
+      const k = libArch(w, 0.58, z, 0.55, 3.65)
+      if (k === 1) return dp < 0.1 ? 0 : YM_ASHLAR
+      return k ? (dp < -0.06 ? 0 : YM_CREAM) : -1
+    }
+    // the windows, and in the middle of the front the door under its fanlight
+    const door = kind === 0 && U < 1.1
+    w = U - (door || U <= 1.2 ? 0 : U > 4.2 ? 5.71 : 2.46)
+    const k = libArch(w, door ? 0.75 : 0.62, z, door ? 0.82 : 1.64, door ? 3.54 : 3.62)
+    if (k === 1) {
+      if (door) return dp < 0.25 ? 0 : z > 3.54 ? YM_WINDOW : YM_WOOD
+      return dp < 0.2 ? 0 : YM_WINDOW
+    }
+    if (k) return dp < -0.06 ? 0 : YM_CREAM
+    if (!door && Math.abs(w) < 0.78 && z > 1.5 && z < 1.64) return dp < -0.1 ? 0 : YM_TRAV
+    // a lantern on the wall either side of the portico
+    const L = Math.abs(U - 4.5)
+    if (kind === 0 && dp < 0 && L < 0.16 && z > 2.55 && z < 3.3) {
+      if (z > 3.15) return L < 0.07 && dp > -0.35 ? YM_IRON : 0
+      if (dp < -0.45 || dp > -0.15) return 0
+      return z < 2.66 || z > 3.04 || L > 0.1 ? YM_IRON : YM_GLASS
+    }
+    return -1
+  }
+  // the upper floor: a round window at either end …
+  let w = U - 7.8
+  const ro = Math.hypot(w, z - 8.96)
+  if (ro < 0.27) return dp < 0.15 ? 0 : YM_WINDOW
+  if (ro < 0.42) return dp < -0.06 ? 0 : YM_CREAM
+  // … an aedicule …
+  w = U - 5.69
+  if (Math.abs(w) < 1.4) return libAedicule(w, dp, z, g)
+  // … and four pilasters round a framed window, under a little cornice
+  for (const p of [1.3, 3.1]) {
+    const d = Math.abs(U - p)
+    if (d < 0.32 && z > 9.25) return dp < -0.18 ? 0 : YM_CREAM
+    if (d < 0.3 && z < 5.55) return dp < -0.16 ? 0 : YM_TRAV
+    if (d < 0.25) return dp < -0.12 ? 0 : YM_TRAV
+  }
+  if (U < 1.0) {
+    if (U < 0.63 && z > 7.07 && z < 8.59) return dp < 0.18 ? 0 : YM_WINDOW
+    if (z > 8.59 && z < 8.82) return dp < -0.18 ? 0 : YM_CREAM
+    if (U < 0.8 && z > 6.92 && z < 8.59) return dp < -0.08 ? 0 : YM_TRAV
+  }
+  return -1
+}
+/** a side, f along it: three bays, each an arched window below and an aedicule above */
+function libSide(f, dp, z, g) {
+  const w = f - LB_MID - Math.round((f - LB_MID) / 3.08) * 3.08
+  if (z >= LB_STRING) return Math.abs(w) < 1.4 ? libAedicule(w, dp, z, g) : -1
+  const k = libArch(w, 0.62, z, 1.64, 3.62)
+  if (k === 1) return dp < 0.2 ? 0 : YM_WINDOW
+  if (k) return dp < -0.06 ? 0 : YM_CREAM
+  if (Math.abs(w) < 0.78 && z > 1.5 && z < 1.64) return dp < -0.1 ? 0 : YM_TRAV
+  return -1
+}
+/**
+ * a face of the walls: kind 0 the front, 1 the back, 2 a side; u along it (across for the front and the
+ * back, forward for a side), dp in from the wall's line (less than 0 out in front of it). A material, or 0
+ * where it is open or cut back. The plinth, the string course and the entablature run round everything.
+ */
+function libFace(kind, u, dp, z, g) {
+  const U = Math.abs(u)
+  const pier = kind < 2 ? U > LB_W - 0.8 : u > LB_FACE - 0.95 || u < -LB_BACK + 0.95
+  const dq = dp + (pier ? LB_PIER : 0) // in from the face, the pier's or the wall's
+  if (z < 0.4) return dq < -0.12 ? 0 : YM_GRANITE
+  if (z >= LB_STRING && z < LB_STRING + 0.35) return dq < -0.18 ? 0 : YM_TRAV
+  if (z >= LB_ENT) {
+    if (z >= LB_CORNICE - 0.31) return dq < -0.38 ? 0 : YM_CREAM
+    if (z < LB_ENT + 0.19) return dq < -0.05 ? 0 : YM_TRAV
+    if (Math.abs(u - Math.round(u / 0.88) * 0.88) < 0.1) return dq < -0.3 ? 0 : YM_TRAV // the consoles
+    return dq < 0 ? 0 : YM_ASHLAR
+  }
+  if (pier) {
+    if (z > 9.25) return dq < -0.08 ? 0 : YM_CREAM
+    if (dq < 0) return 0
+    return dq < 0.1 && (z - 0.4) % 0.45 < 0.08 ? YM_ASHLAR_J : YM_TRAV
+  }
+  const k = kind === 2 ? libSide(u, dp, z, g) : libFront(kind, u, U, dp, z, g)
+  if (k >= 0) return k
+  if (dp < 0) return 0
+  if (dp > 0.12) return YM_ASHLAR
+  if (z < LB_STRING) {
+    // banded rustication below, …
+    const c = Math.floor((z - 0.4) / 0.45)
+    const v = z - 0.4 - c * 0.45
+    const w = (((u + (c & 1) * 0.65) % 1.3) + 1.3) % 1.3
+    return v < 0.08 || w < 0.07 ? YM_ASHLAR_J : YM_ASHLAR
+  }
+  // … smooth courses above
+  return (z - LB_STRING - 0.35) % 0.6 < 0.05 ? YM_JOINT : YM_ASHLAR
+}
+/** the portico: the floor and the steps, the columns and the pilasters behind them, the entablature and the pediment */
+function libPortico(a, A, f, z) {
+  const st = libStep(f)
+  if (z < st) return A <= (f <= 7.1 ? 4.6 : 4.3) ? YM_TRAV : 0
+  if (f > 7.15) return 0
+  if (z < 4.75) {
+    for (const c of LB_COLS) {
+      const da = A - c
+      const df = f - LB_COL_F
+      if (z < 1.12) {
+        if (Math.abs(da) < 0.46 && Math.abs(df) < 0.46) return YM_TRAV
+      } else if (z >= 4.62) {
+        if (Math.abs(da) < 0.52 && Math.abs(df) < 0.52) return YM_TRAV
+      } else {
+        const rr = z < 1.3 ? 0.45 : z < 4.3 ? 0.37 - (z - 1.3) * 0.015 : 0.32 + (z - 4.3) * 0.55
+        if (Math.hypot(da, df) < rr) return z >= 4.3 ? YM_RELIEF : YM_TRAV
+      }
+      if (f < LB_FACE + 0.22 && Math.abs(da) < 0.3) return YM_TRAV
+    }
+    return 0
+  }
+  if (z < 5.55) {
+    if (z >= 5.3) return A <= 4.45 && f <= 7.12 ? YM_CREAM : 0
+    if (A > 4.3 || f > 7.0) return 0
+    return z < 5.03 ? YM_TRAV : YM_ASHLAR
+  }
+  const top = 5.55 + 1.75 * (1 - A / 4.45)
+  if (z >= top) return 0
+  if (f > 6.85) {
+    if (z > top - 0.25 || z < 5.72) return YM_CREAM
+    const cart = (a / 0.42) ** 2 + ((z - 6.25) / 0.36) ** 2 < 1
+    const garland = A > 0.4 && A < 1.75 && Math.abs(z - (6.12 - (A - 0.4) * 0.22)) < 0.09
+    if (cart || garland) return f < 7.06 ? YM_CREAM : 0
+    return f > 6.97 ? 0 : YM_ASHLAR
+  }
+  return z > top - 0.3 ? tileAt(f) : YM_LIME
+}
+/** the cupola over the middle of the roof, y forward from LB_MID: its material, 0 where it is open, or −1 outside it */
+function libCupola(a, y, z) {
+  if (Math.abs(a) > 1.4 || Math.abs(y) > 1.4 || z < 12.3) return -1
+  if (z < 12.85) return Math.abs(a) < 1.15 && Math.abs(y) < 1.15 ? YM_TRAV : -1
+  if (z < 13.0) return Math.abs(a) < 1.27 && Math.abs(y) < 1.27 ? YM_CREAM : 0
+  const r = Math.hypot(a, y)
+  const th = (Math.atan2(y, a) / (2 * Math.PI)) * 8 // eighths of a turn from the right, so one faces the front
+  const e = th - Math.round(th)
+  if (z < 14.3) {
+    // the drum: eight arched openings between pilasters
+    if (r > 1.0) return 0
+    const w = Math.abs(e) * ((2 * Math.PI) / 8)
+    if (w < 0.24 && z > 13.2 && (z < 13.7 || w * w + (z - 13.7) ** 2 < 0.0576)) return r > 0.82 ? 0 : YM_WINDOW
+    return Math.abs(Math.abs(e) - 0.5) < 0.09 ? YM_CREAM : YM_TRAV
+  }
+  if (z < 14.5) return r <= 1.15 ? YM_CREAM : 0
+  if (z < 15.4) {
+    // the dome, lead, ribbed
+    const rd = Math.sqrt(Math.max(0, 1 - ((z - 14.5) / 0.9) ** 2))
+    if (r > rd) return 0
+    return (Math.abs(e) * 2 * Math.PI * r) / 8 < 0.06 && r > rd - 0.15 ? YM_FLINT2 : YM_LEAD
+  }
+  if (z < 15.65) return r < 0.16 ? YM_LEAD : 0
+  if (z < 15.9) return a * a + y * y + (z - 15.77) ** 2 < 0.14 * 0.14 ? YM_GOLD : 0
+  return r < 0.07 ? YM_IRON : 0
+}
+/** over the cornice: the balustrade, with a pedestal at each corner and over each pilaster; the hipped roof; the cupola */
+function libRoof(a, A, f, z, g) {
+  const dF = LB_FACE - f
+  const dB = f + LB_BACK
+  const dS = LB_W - A
+  const d = Math.min(dF, dB, dS)
+  if (d < 0.32) {
+    if (z > 11.45) return 0
+    const side = d === dS
+    const u = side ? f : a
+    const ped = side
+      ? Math.abs(u - LB_MID - Math.round((u - LB_MID) / 1.54) * 1.54) < 0.28 || u > LB_FACE - 0.6 || u < -LB_BACK + 0.6
+      : [9.0, 6.85, 4.55, 3.1, 1.3].some((p) => Math.abs(Math.abs(u) - p) < 0.28)
+    if (ped) return d < -0.06 ? 0 : z > 11.36 ? YM_CREAM : YM_TRAV
+    // (in the coarser models the rail is as high as the pedestals, or it falls between their voxels)
+    if (d < 0 || z > (g >= 0.25 ? 11.45 : 11.36)) return 0
+    if (z < 10.68 || z > 11.2) return YM_TRAV
+    return libBaluster(u, d, 0, g)
+  }
+  const y = f - LB_MID
+  const k = libCupola(a, y, z)
+  if (k >= 0) return k
+  // the roof: four slopes of terracotta, hips and ridge in the darker tiles
+  const hf = (LB_FACE + LB_BACK) / 2 - 0.4
+  const ea = LB_W - 0.4 - A
+  const ef = hf - Math.abs(y)
+  const s = Math.min(ea, ef)
+  const top = LB_CORNICE + 0.38 * s
+  if (s < 0 || z >= top) return 0
+  if (z < top - 0.3) return YM_TILE
+  if (Math.abs(ea - ef) < 0.14 || s > hf - 0.15) return YM_TILE2
+  return tileAt(ef < ea ? a : f)
+}
+function libraryAt(a, f, z, g = 0.125) {
   const A = Math.abs(a)
-  for (const ac of LB_COLS) {
-    const r = Math.hypot(a - ac, f - LB_COL_F)
-    if (z < 1.15 && r < 0.52) return YM_TRAV
-    if (z < 8.6 && r < 0.34) return YM_TRAV
-    if (z < 9.25 && r < 0.5) return YM_TRAV
+  if (z > LB_TOP || A > LB_W + 0.6 || f < -LB_BACK - 0.6 || f > LB_DOOR_F + 0.1) return 0
+  if (z >= LB_CORNICE) return libRoof(a, A, f, z, g)
+  if (f > LB_FACE && A < 4.7 && z < 7.4) {
+    const k = libPortico(a, A, f, z)
+    if (k) return k
   }
-  if (z >= 9.2 && z < 10.05 && A <= 4.6 && f >= LB_FACE + 0.1 && f <= 7.25) return YM_TRAV
-  if (A <= 4.55 && f >= 6.45 && f <= 7.25 && z >= 10.0) {
-    const top = 12.7 - A * (2.55 / 4.55)
-    if (z < top) return A < 3.6 && z < top - 0.35 && f < 6.95 ? YM_LIME : YM_TRAV
+  // the walls: empty if any face near the point leaves it so, else the nearest face's material
+  const ds = [LB_FACE - f, f + LB_BACK, LB_W - A]
+  let best = 9
+  let m = YM_ASHLAR
+  for (let i = 0; i < 3; i++) {
+    const d = ds[i]
+    if (d > 0.5) continue
+    const k = libFace(i, i === 2 ? f : a, d, z, g)
+    if (!k) return 0
+    if (d < best) {
+      best = d
+      m = k
+    }
   }
-  if (A <= 4.3 && f >= 5.4 && f < 6.5 && z >= 10.0) {
-    const top = 12.4 - A * (2.3 / 4.3)
-    if (Math.abs(z - top) < 0.28) return tileAt(a + f)
+  return m
+}
+
+// ── The lighthouse: on a headland of the church's island, after a nineteenth-century design for a harbour
+// light. A quay of rusticated granite, an iron railing with gilt knobs round its top and a stair up the
+// front, where a bronze figure with a spear stands on a pedestal before the door. On the quay a classical
+// pavilion of limestone: a pedimented frontispiece of travertine round an arched door, with a gilt figure on
+// its peak; arched windows between pilasters; a balustrade round its leaded roof; a rusticated pier at each
+// corner with a gilt winged figure on it. Out of the pavilion the tower: a square rusticated base, a drum
+// ringed with small windows, a tall shaft of brick netted in diamonds of pale stone with windows up the
+// front and back, an arcaded stage under a gallery on brackets, a square watch room under a second gallery,
+// the glass lantern, a ribbed copper dome gone green, and a gilt finial with a weather vane. The lantern is
+// a lamp, so at night it stays lit, and the windows glow. lighthouseAt as chapelAt: across, forward (the
+// door faces +f, out to sea), up.
+const LH_TOP = 37.7
+const LH_QA = 11.35 // the quay reaches this far across, …
+const LH_QB = -10.35 // … this far behind …
+const LH_QF = 12.35 // … and this far in front, at the foot of its stair (with its base course, to the cells' edges)
+const LH_QZ = 2.4 // its top
+const LH_STAIR = 2.6 // half the stair's width …
+const LH_STAIR_F = 9 // … and where it starts down from the top
+const LH_STATUE_F = 7.8 // the bronze figure's pedestal, between the door and the stair
+const LH_PA = 7 // the pavilion: this far across …
+const LH_PF = 5.4 // … and forward and back …
+const LH_PIER = 1.6 // … with a pier this square at each corner
+const LH_ROOF = LH_QZ + 4.5
+const LH_SHAFT0 = 11
+const LH_SHAFT1 = 23
+const LH_GALLERY = 27
+const LH_DECK = 29.8
+const LH_LANTERN = 31.3 // the middle of the lamp, where its glow is drawn
+/**
+ * an iron railing: t out from its line, p along it from the nearest post, zr up from its foot; gilt knobs on
+ * the posts. Its lower rail is left out of the coarser models, where it would close the railing up.
+ */
+function lhRail(t, p, zr, g) {
+  const h = g * 0.5 // nothing thinner than the voxels
+  if (t > Math.max(0.12, h) || zr < 0 || zr > 1.2) return 0
+  if (zr >= 1.0) return p < Math.max(0.12, h) ? YM_GOLD : 0
+  const w = Math.max(0.08, h)
+  if (p < w && t < w) return YM_IRON
+  if (t < w && ((zr > 0.84 && zr < 0.98) || (g < 0.25 && zr > 0.12 && zr < 0.24))) return YM_IRON
+  return 0
+}
+/** a figure in a long robe, x to its right, y forward, h up from its feet, about 1.75 tall: one arm raised, wings if it has them */
+function lhFigure(x, y, h, wings) {
+  if (h < 0 || h > 2.1) return false
+  if (h < 0.95) {
+    const rr = 0.3 - h * 0.1
+    if ((x / rr) ** 2 + (y / (rr * 0.8)) ** 2 < 1) return true
+  }
+  if ((x / 0.24) ** 2 + (y / 0.18) ** 2 + ((h - 1.12) / 0.3) ** 2 < 1) return true
+  if (x * x + y * y + (h - 1.55) ** 2 < 0.14 * 0.14) return true
+  if (segD2(x, y, h, 0.2, 0, 1.3, 0.3, 0.12, 1.95) < 0.075 * 0.075) return true
+  if (segD2(x, y, h, -0.22, 0, 1.3, -0.3, 0.06, 0.85) < 0.075 * 0.075) return true
+  if (wings) {
+    const X = Math.abs(x)
+    if (X > 0.04 && X < 0.62 && Math.abs(y + 0.12 + X * 0.35) < 0.08 && h > 0.85 + X * 0.45 && h < 1.4 + X * 1.0) return true
+  }
+  return false
+}
+function lhQuay(a, A, f, z, g) {
+  // the stair, cut into the front between the quay's two arms
+  if (A < LH_STAIR && f > LH_STAIR_F) {
+    if (f > LH_QF) return 0
+    const top = Math.ceil(((LH_QF - f) / (LH_QF - LH_STAIR_F)) * 8) * (LH_QZ / 8)
+    return z < top ? YM_TRAV : 0
+  }
+  if (z < LH_QZ) {
+    // a base course, the rusticated granite walls, a travertine coping
+    const out = z < 0.45 ? 0.15 : z > LH_QZ - 0.3 ? 0.12 : 0
+    const ds = LH_QA + out - A
+    const dfr = LH_QF + out - f
+    const dbk = f - LH_QB + out
+    if (ds < 0 || dfr < 0 || dbk < 0) return 0
+    if (z > LH_QZ - 0.3) {
+      // paved in travertine slabs
+      if (z < LH_QZ - 0.15 || out > 0 || A > LH_QA - 0.3 || f > LH_QF - 0.3 || f < LH_QB + 0.3) return YM_TRAV
+      const u = (a + 0.6) / 1.2 - Math.round((a + 0.6) / 1.2)
+      const v = f / 1.2 - Math.round(f / 1.2)
+      return Math.abs(u) < 0.06 || Math.abs(v) < 0.06 ? YM_JOINT : YM_TRAV
+    }
+    if (out > 0) return YM_FLINT
+    const dc = f > LH_STAIR_F ? A - LH_STAIR : 9
+    const d = Math.min(ds, dfr, dbk, dc)
+    if (d > 0.3) return YM_FLINT2
+    const u = d === ds || d === dc ? f : a
+    const c = Math.floor((z - 0.45) / 0.55)
+    const v = z - 0.45 - c * 0.55
+    const w = (((u + (c & 1) * 0.6) % 1.2) + 1.2) % 1.2
+    return v < 0.12 || w < 0.12 ? YM_FLINT : YM_FLINT2
+  }
+  // the railing round the top, inset from the edges, and down either side of the stair
+  const zr = z - LH_QZ
+  const L = 0.3
+  const post = (u) => Math.abs(u - Math.round(u))
+  let k = 0
+  if (f >= LH_QB + L - 0.1 && f <= LH_QF - L + 0.1) k = lhRail(Math.abs(A - (LH_QA - L)), post(f), zr, g)
+  if (!k && A <= LH_QA - L + 0.1) k = lhRail(Math.abs(f - (LH_QB + L)), post(a), zr, g)
+  if (!k && A >= LH_STAIR + L - 0.1 && A <= LH_QA - L + 0.1) k = lhRail(Math.abs(f - (LH_QF - L)), post(A - LH_STAIR - L), zr, g)
+  if (!k && f >= LH_STAIR_F - 0.1 && f <= LH_QF - L + 0.1) k = lhRail(Math.abs(A - (LH_STAIR + L)), post(f - LH_QF + L), zr, g)
+  return k
+}
+/** the bronze figure on its pedestal before the door, with a spear */
+function lhStatue(a, f, z) {
+  const A = Math.abs(a)
+  const y = f - LH_STATUE_F
+  const Y = Math.abs(y)
+  const h = z - LH_QZ
+  if (h < 1.4) {
+    if (h < 0.2 || h > 1.2) return A < 0.62 && Y < 0.62 ? YM_TRAV : 0
+    return A < 0.5 && Y < 0.5 ? YM_GRANITE : 0
+  }
+  const s = 1.2
+  if (lhFigure(a / s, y / s, (h - 1.4) / s, false)) return YM_PATINA
+  if (Math.abs(a - 0.4) < 0.07 && Math.abs(y - 0.1) < 0.07 && h < 4.1) return h > 3.8 ? YM_GOLD : YM_PATINA
+  return 0
+}
+/** an arched window in a face of the pavilion: w across from its middle, hw half its width, d in from the face, zz up from the quay; or −1 */
+function lhArch(w, hw, d, zz) {
+  const W = Math.abs(w)
+  const spring = 2.9
+  const r2 = W * W + (zz - spring) ** 2
+  if (W < hw && zz > 1.0 && (zz < spring || r2 < hw * hw)) return d < 0.22 ? 0 : YM_WINDOW
+  const ho = hw + 0.15
+  if (W < ho && zz > 0.85 && (zz < spring || r2 < ho * ho)) return YM_TRAV
+  if (W < 0.12 && zz > spring && zz < spring + ho + 0.12) return YM_TRAV
+  return -1
+}
+/** the frontispiece round the door: y forward of the pavilion's face; −1 where it is the pavilion's wall behind */
+function lhFront(a, A, y, zz) {
+  // the door, under a fanlight, in an arch through it
+  if (A < 0.95 && zz > 0.5 && (zz < 2.5 || A * A + (zz - 2.5) ** 2 < 0.95 * 0.95)) {
+    return y > 0 ? 0 : zz > 2.5 ? YM_WINDOW : YM_WOOD
+  }
+  if (y <= 0) return -1
+  // a column either side, on a base and under a capital
+  const rc = Math.hypot(A - 1.55, y - 0.95)
+  if (zz < 3.8) {
+    if (rc < (zz < 0.75 || zz > 3.55 ? 0.33 : 0.24)) return YM_TRAV
+    if (zz < 0.5) return y < 1.4 && A < 2.15 ? YM_TRAV : 0
+    if (y > 0.5 || A > 2.05) return 0
+    const rd = Math.hypot(A, zz - 2.5)
+    if ((zz > 2.5 && rd < 1.2) || (zz <= 2.5 && A < 1.2)) return YM_CREAM
+    return (zz - 0.5) % 0.42 < 0.08 ? YM_JOINT : YM_TRAV
+  }
+  // the entablature over them, and the pediment
+  if (zz < 4.5) {
+    if (zz > 4.25) return y < 1.4 && A < 2.3 ? YM_TRAV : 0
+    if (y > 1.3 || A > 2.15) return 0
+    return zz < 4.05 ? YM_TRAV : YM_CREAM
+  }
+  const top = 4.5 + 1.5 * (1 - A / 2.3)
+  if (zz < top && y < 1.4) {
+    if (zz < 4.68 || zz > top - 0.24) return YM_TRAV
+    return y < 1.15 ? YM_LIME : 0
+  }
+  // gilt finials at its ends, and a gilt winged figure on its peak
+  if (Math.abs(A - 2.05) < 0.16 && Math.abs(y - 0.8) < 0.16 && zz < 5.0) return YM_GOLD
+  const s = 0.9
+  if (lhFigure(a / s, (y - 0.75) / s, (zz - 5.95) / s, true)) return YM_GOLD
+  return 0
+}
+/** a corner pier, banded in travertine, with a gilt winged figure on it looking out from the corner */
+function lhPier(a, A, f, F, zz) {
+  const o = zz < 0.5 || (zz > 5.3 && zz < 5.55) ? 0.35 : zz > 4.25 && zz < 4.5 ? 0.4 : 0.2
+  if (zz < 5.55) {
+    if (A > LH_PA + o || F > LH_PF + o) return 0
+    if (o > 0.2) return YM_TRAV
+    const d = Math.min(LH_PA + o - A, LH_PF + o - F)
+    return d < 0.25 && (zz - 0.5) % 0.42 < 0.08 ? YM_JOINT : YM_TRAV
+  }
+  const sa = Math.sign(a)
+  const sf = Math.sign(f)
+  const dx = a - sa * (LH_PA - 0.6)
+  const df = f - sf * (LH_PF - 0.6)
+  const y = (dx * sa + df * sf) * Math.SQRT1_2
+  const x = (dx * sf - df * sa) * Math.SQRT1_2
+  const s = 1.25
+  return lhFigure(x / s, y / s, (zz - 5.55) / s, true) ? YM_GOLD : 0
+}
+function lhPavilion(a, A, f, z) {
+  const F = Math.abs(f)
+  const zz = z - LH_QZ
+  if (f > LH_PF - 0.15 && A < 2.35) {
+    const k = lhFront(a, A, f - LH_PF, zz)
+    if (k >= 0) return k
+  }
+  if (A > LH_PA - LH_PIER && F > LH_PF - LH_PIER) return lhPier(a, A, f, F, zz)
+  if (zz < 0.5) return A <= LH_PA + 0.15 && F <= LH_PF + 0.15 ? YM_TRAV : 0
+  if (zz < 4.5) {
+    if (zz > 4.25) {
+      if (A > LH_PA + 0.25 || F > LH_PF + 0.25) return 0
+      return A < LH_PA - 0.35 && F < LH_PF - 0.35 ? YM_GRANITE : YM_TRAV
+    }
+    if (A > LH_PA || F > LH_PF) return 0
+    if (zz > 3.8) return zz < 4.05 ? YM_TRAV : YM_CREAM
+    // the faces: arched windows between pilasters, over a string course
+    const side = LH_PA - A < LH_PF - F
+    const d = side ? LH_PA - A : LH_PF - F
+    if (d > 0.35) return YM_LIME
+    let w, bw
+    if (side) { bw = 1.9; w = f - 0.95 - Math.round((f - 0.95) / bw) * bw }
+    else if (f > 0) { bw = 1.55; w = A - 3.075 - Math.round((A - 3.075) / bw) * bw }
+    else { bw = 1.8; w = a - 0.9 - Math.round((a - 0.9) / bw) * bw }
+    const k = lhArch(w, side || f < 0 ? 0.55 : 0.5, d, zz)
+    if (k >= 0) return k
+    if (Math.abs(w) > bw / 2 - 0.17 || (zz > 0.85 && zz < 1.0)) return YM_TRAV
+    return YM_LIME
+  }
+  // the balustrade round the roof
+  if (zz > 5.25 || A > LH_PA - 0.05 || F > LH_PF - 0.05) return 0
+  const side = LH_PA - A < LH_PF - F
+  const d = side ? LH_PA - A : LH_PF - F
+  if (d > 0.3) return 0
+  if (zz < 4.62 || zz > 5.07) return YM_TRAV
+  const u = side ? f : a
+  return Math.abs(u - Math.round(u / 0.36) * 0.36) < 0.09 ? YM_TRAV : 0
+}
+/** a window in a square face: across u, in from the face d, between z0 and z1, half width hw; or −1 */
+function lhWindow(u, d, z, z0, z1, hw) {
+  const U = Math.abs(u)
+  if (U < hw && z > z0 && z < z1) return d < 0.14 ? 0 : YM_WINDOW
+  if (U < hw + 0.14 && z > z0 - 0.14 && z < z1 + 0.14) return YM_CREAM
+  return -1
+}
+function lhTower(a, A, f, z, g) {
+  const F = Math.abs(f)
+  if (z < 9.05) {
+    // the square base, rusticated, a window in each face, under a cornice
+    if (z > 8.7) return A <= 3.25 && F <= 3.25 ? YM_CREAM : 0
+    const o = z < 7.2 ? 3.15 : 3
+    if (A > o || F > o) return 0
+    const d = o - Math.max(A, F)
+    if (d > 0.3) return YM_TRAV
+    const k = lhWindow(A > F ? f : a, d, z, 7.5, 8.3, 0.3)
+    if (k >= 0) return k
+    return (z - 6.9) % 0.45 < 0.08 ? YM_JOINT : YM_TRAV
+  }
+  const r = Math.hypot(a, f)
+  if (r > 3) return 0
+  const th = Math.atan2(f, a) / (2 * Math.PI) // a turn from the right, so the front is at a quarter
+  if (z < 10.7) {
+    // the drum, ringed with small arched windows
+    if (r > 2.7) return 0
+    const n = 12
+    const w = (th * n - Math.round(th * n)) * ((2 * Math.PI * 2.7) / n)
+    if (Math.abs(w) < 0.2 && z > 9.4 && (z < 9.95 || w * w + (z - 9.95) ** 2 < 0.04)) return r > 2.56 ? 0 : YM_WINDOW
+    return YM_LIME
+  }
+  if (z < LH_SHAFT0) return r <= 2.9 ? YM_CREAM : 0
+  if (z < LH_SHAFT1) {
+    // the shaft: brick netted in diamonds of pale stone, windows up the front and back
+    const rad = 2.35 - (z - LH_SHAFT0) * 0.0167
+    if (r > rad) return 0
+    if (r < rad - 0.3) return YM_BRICK
+    if (F > 1.5 && A < 0.36) {
+      for (const zw of [13.4, 16, 18.6, 21.2]) {
+        const dz = Math.abs(z - zw)
+        if (dz < 0.42 && A < 0.22) return r > rad - 0.12 ? 0 : YM_WINDOW
+        if (dz < 0.56) return YM_CREAM
+      }
+    }
+    // (its lines no thinner than the model's voxels, so they hold together seen from further off, and
+    // left out of the coarsest)
+    if (g >= 0.5) return YM_BRICK
+    const s = th * 10
+    const t = (z - LH_SHAFT0) / 1.6
+    const p = s + t
+    const q = s - t
+    const lw = Math.max(0.06, (g * 0.55 * 10) / (2 * Math.PI * rad))
+    if (Math.abs(p - Math.round(p)) < lw || Math.abs(q - Math.round(q)) < lw) return YM_CREAM
+    return YM_BRICK
+  }
+  if (z < 23.85) {
+    // a band, a ring of brackets, a ledge
+    if (z < 23.25) return r <= 2.35 ? YM_TRAV : 0
+    if (z < 23.55) {
+      const b = th * 24
+      return r <= 2.3 || (r <= 2.6 && Math.abs(b - Math.round(b)) < 0.18) ? YM_TRAV : 0
+    }
+    return r <= 2.6 ? YM_CREAM : 0
+  }
+  if (z < 26.6) {
+    // the arcaded stage: eight arched openings between pilasters
+    if (r > 2.3) return 0
+    const n = 8
+    const e = th * n - Math.round(th * n)
+    const w = e * ((2 * Math.PI * 2.3) / n)
+    const W = Math.abs(w)
+    const r2 = w * w + (z - 25.7) ** 2
+    if (W < 0.55 && z > 24.3 && (z < 25.7 || r2 < 0.3025)) return r > 2.05 ? 0 : YM_WINDOW
+    if (W < 0.72 && z > 24.15 && (z < 25.7 || r2 < 0.72 * 0.72)) return YM_CREAM
+    if (Math.abs(Math.abs(e) - 0.5) < 0.06 || z < 24.15) return YM_CREAM
+    return YM_TRAV
+  }
+  if (z < LH_GALLERY) {
+    const b = th * 16 + 0.5
+    if (r <= 2.55) return YM_CREAM
+    return r <= 2.95 && Math.abs(b - Math.round(b)) < 0.15 ? YM_TRAV : 0
+  }
+  if (z < LH_GALLERY + 0.25) return r <= 2.95 ? YM_TRAV : 0
+  if (z < LH_DECK) {
+    // the first gallery's railing, round the watch room: square, pilasters at its corners, a window in each face
+    if (z > 29.5 && A <= 1.95 && F <= 1.95) return YM_CREAM
+    if (r > 2.6) {
+      const p = Math.abs(th * 32 - Math.round(th * 32)) * ((2 * Math.PI * 2.8) / 32)
+      return lhRail(Math.abs(r - 2.8), p, z - LH_GALLERY - 0.25, g)
+    }
+    if (A > 1.6 || F > 1.6) return 0
+    if (A > 1.3 && F > 1.3) return YM_TRAV
+    const d = 1.6 - Math.max(A, F)
+    if (d > 0.3) return YM_LIME
+    const k = lhWindow(A > F ? f : a, d, z, 27.8, 28.95, 0.32)
+    return k >= 0 ? k : YM_LIME
+  }
+  if (z < 32.45) {
+    // the second gallery's railing, square, round the glass lantern on its stone drum
+    if (r > 1.4) {
+      const t = Math.abs(Math.max(A, F) - 1.82)
+      const u = A > F ? f : a
+      return lhRail(t, Math.abs(u - Math.round(u / 0.45) * 0.45), z - LH_DECK, g)
+    }
+    if (z < 30.3) return r <= 1.3 ? YM_TRAV : 0
+    if (z < 30.45) return r <= 1.36 ? YM_IRON : 0
+    if (z > 32.15) return r <= 1.38 ? YM_IRON : 0
+    if (r > 1.2) return 0
+    const m = Math.abs(th * 8 - Math.round(th * 8)) * ((2 * Math.PI * 1.2) / 8)
+    return m < 0.1 && r > 1.05 ? YM_IRON : YM_LAMP
+  }
+  if (z < 33.85) {
+    // the dome, copper gone green, with gilt ribs
+    const rd = 1.42 * Math.sqrt(Math.max(0, 1 - ((z - 32.45) / 1.4) ** 2))
+    if (r > rd) return 0
+    const m = (Math.abs(th * 16 - Math.round(th * 16)) * 2 * Math.PI * r) / 16
+    return m < 0.08 && r > rd - 0.2 ? YM_GOLD : YM_POND
+  }
+  // the finial: a little lantern, a gilt ball, the rod with its weather vane, a gilt ball on top
+  if (z < 34.35) return r <= 0.34 ? (z > 34.2 ? YM_POND : YM_LEAD) : 0
+  if (z < 34.8) return a * a + f * f + (z - 34.57) ** 2 < 0.22 * 0.22 ? YM_GOLD : 0
+  if (z > 37.35) return a * a + f * f + (z - 37.48) ** 2 < 0.13 * 0.13 ? YM_GOLD : 0
+  if (r < 0.09) return YM_IRON
+  if (z > 36.0 && z < 36.12 && ((A < 0.5 && F < 0.07) || (F < 0.5 && A < 0.07))) return YM_IRON
+  if (F < 0.07 && a > -0.55 && a < 0.75) {
+    // the vane: a gilt banner with an arrow's head
+    if (a < 0.45) return z > 36.4 && z < 36.75 ? YM_GOLD : 0
+    return Math.abs(z - 36.575) < (0.75 - a) * 0.9 ? YM_GOLD : 0
   }
   return 0
 }
-function libBlock(a, A, f, z) {
-  const front = libFrontOpen(a, A, f, z)
-  if (front >= 0) return front
-  // windows along the sides
-  if (A > LB_W - 0.5) {
-    const u = f - Math.round(f / 3.2) * 3.2
-    if (Math.abs(u) < 0.7 && f > -4.5 && f < 3.5 && z > 1.3 && z < 4.1) return A > LB_W - 0.16 ? YM_WINDOW : 0
-    if (Math.abs(u) < 0.6 && f > -4.5 && f < 3.5 && z > 6.3 && z < 8.5) return A > LB_W - 0.16 ? YM_WINDOW : 0
-  }
-  if (z >= 9.55 && z < 10.2 && (A > LB_W - 0.55 || f > LB_FACE - 0.45 || f < -LB_BACK + 0.45)) return YM_TRAV
-  if (z >= 10.15 && A > 4.7 && A < 8.75 && f > 4.55 && f < 5.45 && z < 11.25) {
-    const post = Math.abs(a / 0.75 - Math.round(a / 0.75)) < 0.14
-    if (z > 10.95 || z < 10.35 || post) return YM_TRAV
-    return 0
-  }
-  if (z >= 10.05) {
-    const skin = 10.2 + (LB_W - A) * 0.07
-    if (z < skin + 0.22 && f > -LB_BACK + 0.4 && f < LB_FACE - 0.2) return tileAt(a * 2 + f)
-    return 0
-  }
-  if (A > LB_W - 0.55 || f < -LB_BACK + 0.4) return (Math.floor(z / 0.7) & 1) ? YM_TRAV : YM_LIME
-  return YM_LIME
-}
-function libraryAt(a, f, z) {
+function lighthouseAt(a, f, z, g = 0.125) {
+  if (z < 0 || z > LH_TOP) return 0
   const A = Math.abs(a)
-  if (A > LB_W + 0.45 || f < -LB_BACK - 0.3 || f > 8.7 || z > LB_TOP) return 0
-  if (A <= 4.6 && f > LB_FACE && z < libStep(f)) return YM_TRAV
-  if (f > LB_FACE && f < 7.4 && A < 4.8 && z >= libStep(f)) {
-    const k = libPortico(a, f, z)
+  if (A > LH_QA + 0.15 || f > LH_QF + 0.15 || f < LH_QB - 0.15) return 0
+  if (z < LH_QZ + 1.25) {
+    const k = lhQuay(a, A, f, z, g)
+    if (k || z < LH_QZ) return k
+  }
+  if (z < LH_QZ + 4.2 && A < 0.7 && Math.abs(f - LH_STATUE_F) < 0.7) {
+    const k = lhStatue(a, f, z)
     if (k) return k
   }
-  if (f > LB_FACE + 0.2 || A > LB_W || f < -LB_BACK) return 0
-  return libBlock(a, A, f, z)
-}
-
-// ── The lighthouse: on a headland of the church's island, as tall as the bell tower. A square classical
-// house for a foot, then a stone shaft, plain below and diapered in diamonds above, a gallery, and a glass
-// lantern under a little dome and a finial. The lantern is a lamp, so at night it stays lit. lighthouseAt
-// as chapelAt: across, forward (the door faces +f, out to sea), up.
-const LH_TOP = CU_TOP
-const LH_HOUSE = 5.6
-const LH_SHAFT0 = 6.5
-const LH_GALLERY = 25.2
-const LH_LANTERN = 27.4
-function lhRadius(z) {
-  if (z < LH_SHAFT0) return 0
-  if (z < LH_GALLERY) return 2.05 - (z - LH_SHAFT0) * 0.022
-  if (z < LH_GALLERY + 1.15) return 2.55
-  if (z < LH_LANTERN) return 1.15
-  if (z < 30.6) return 1.35
-  if (z < 32.1) return 1.15 * Math.sqrt(Math.max(0, 1 - ((z - 30.6) / 1.5) ** 2))
-  return z < LH_TOP ? 0.12 : 0
-}
-function lighthouseAt(a, f, z) {
-  const A = Math.abs(a)
-  const F = Math.abs(f)
-  const r = Math.hypot(a, f)
-  if (z < 0 || z > LH_TOP || r > 4.6 && z > 1.3) return 0
-  if (z < 1.15) return A <= 4.35 && F <= 4.35 ? YM_TRAV : 0
-  if (z < LH_HOUSE) {
-    if (A > 3.05 || F > 3.05) return 0
-    const edge = A > 2.72 || F > 2.72
-    if (z > LH_HOUSE - 0.45) return A <= 3.25 && F <= 3.25 ? YM_CREAM : 0
-    if (edge) return YM_TRAV
-    if (F > 2.55 && A < 0.7 && z > 0.4 && z < 3.3) return YM_WOOD
-    if (A > 1.5 && A < 2.35 && z > 2.2 && z < 3.6 && F > 2.4) return YM_WINDOW
-    return YM_LIME
+  if (z < LH_QZ + 8.2 && A <= LH_PA + 0.45 && f <= LH_PF + 1.45 && f >= -LH_PF - 0.45) {
+    const k = lhPavilion(a, A, f, z)
+    if (k) return k
   }
-  if (z < LH_SHAFT0) return r <= 2.45 ? YM_CREAM : 0
-  if (z < LH_GALLERY) {
-    const rad = lhRadius(z)
-    if (r > rad) return 0
-    const skin = r > rad - 0.28
-    if (!skin) return YM_TRAV
-    if ((z > 12.2 && z < 12.55) || (z > 18.4 && z < 18.75)) return YM_CREAM
-    if (z > 14) {
-      const th = Math.atan2(f, a)
-      const p = th * rad * 0.85 + z * 0.72
-      const q = th * rad * 0.85 - z * 0.72
-      if (Math.abs(p - Math.round(p)) < 0.1 || Math.abs(q - Math.round(q)) < 0.1) return YM_CREAM
-    }
-    return YM_TRAV
-  }
-  if (z < LH_GALLERY + 0.35) return r <= 2.6 ? YM_CREAM : 0
-  if (z < LH_LANTERN) {
-    if (r > 2.15 && r <= 2.55) {
-      const th = Math.atan2(f, a) * 8 / Math.PI
-      return Math.abs(th - Math.round(th)) < 0.18 || z > LH_LANTERN - 0.28 ? YM_IRON : 0
-    }
-    return r <= 1.2 ? YM_TRAV : 0
-  }
-  if (z < 30.4) {
-    if (r > 1.35) return 0
-    if (r > 1.05) return YM_IRON
-    const th = Math.atan2(f, a) * 6 / Math.PI
-    return Math.abs(th - Math.round(th)) < 0.22 ? YM_IRON : YM_LAMP
-  }
-  const rad = lhRadius(z)
-  if (z < 32.15) return r <= rad ? YM_LEAD : 0
-  return r <= 0.14 ? YM_IRON : 0
+  if (z < LH_ROOF || A > 3.3 || Math.abs(f) > 3.3) return 0
+  return lhTower(a, A, f, z, g)
 }
 
 // The chapel, the temple, the museum, the church, the library and the fountain are built the same way, at three levels of detail, far to near.
@@ -2259,12 +2771,13 @@ const MONUMENTS = {
   temple: { at: templeAt, side: 5.1, back: 1.8, fore: 2.1, top: TP_TOP, reach: 8, mid: 5.5, models: [], build: null },
   museum: { at: museumAt, side: 14.5, back: 7.5, fore: 9.1, top: MU_TOP, reach: 17, mid: 6, models: [], build: null },
   church: { at: churchAt, side: 8.3, back: 16, fore: 15.8, top: CU_TOP, reach: 28, mid: 12, models: [], build: null },
-  library: { at: libraryAt, side: LB_W + 0.5, back: LB_BACK + 0.4, fore: 8.8, top: LB_TOP, reach: 18, mid: 6, models: [], build: null },
-  lighthouse: { at: lighthouseAt, side: 4.6, back: 4.6, fore: 4.6, top: LH_TOP, reach: 22, mid: 16, models: [], build: null },
+  library: { at: libraryAt, side: LB_W + 0.65, back: LB_BACK + 0.6, fore: LB_DOOR_F + 0.2, top: LB_TOP, reach: 20, mid: 7, models: [], build: null },
+  lighthouse: { at: lighthouseAt, side: LH_QA + 0.2, back: -LH_QB + 0.2, fore: LH_QF + 0.2, top: LH_TOP, reach: 30, mid: 16, models: [], build: null },
   fountain: { at: fountainAt, side: FO_BALL + 0.9, back: -FO_HOOPS[0] + 0.3, fore: FO_BALL + 0.9, top: FO_TOP, reach: 16, mid: 3, models: [], build: null },
 }
 /**
- * the surface voxels of a monument at size g, normals from which of their neighbours are empty. It fills
+ * the surface voxels of a monument at size g, normals from which of their neighbours are empty. at(a, f, z, g)
+ * is told the size, so fine work (the lighthouse's brick net, its railings) can be drawn to suit it. It fills
  * its grid a level at a time as step(ms) is called, for no longer than ms each time, so the finest model
  * can be made over a few frames; done once model is set.
  */
@@ -2286,7 +2799,7 @@ function monumentBuilder(M, g) {
       for (let j = 0; j < NY; j++) {
         const f = (j - nb) * g
         const row = (k * NY + j) * NX
-        for (let i = 0; i < NX; i++) grid[row + i] = M.at((i - na) * g, f, z)
+        for (let i = 0; i < NX; i++) grid[row + i] = M.at((i - na) * g, f, z, g)
       }
       k++
       if (performance.now() - t0 > ms) return B.model
@@ -2558,8 +3071,8 @@ export function createScene(initial) {
     foamCol = pack(fm[0], fm[1], fm[2])
     for (let k = 0; k < NYM; k++) {
       const pale = k === YM_SAIL || k === 12 || k === 7 || k === YM_HULL
-      // the chapel, the temple, the museum, the church and the fountain take the light as the ground does, a little less, so they stand out from it
-      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA)
+      // the chapel, the temple, the museum, the church, the library and the fountain take the light as the ground does, a little less, so they stand out from it
+      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J
       let c = stone ? gradeT(YACHT_COL[k], 0.8, 0.85) : gradeT(YACHT_COL[k], 0.42, pale ? 0.22 : 0.32)
       // the fountains are lit from under the water at night
       if (k === YM_SPRAY) c = toward(c, [196, 232, 255], lampK * 0.8)
@@ -4765,7 +5278,8 @@ export function createScene(initial) {
     return { base, ends }
   }
 
-  // The lighthouse: the cell pointed in the developer view (the numbers at the bottom left). Its door faces the water.
+  // The lighthouse: the cell pointed in the developer view (the numbers at the bottom left). Its door faces the
+  // water, square to the map as every monument is (the cells under it are laid out by quarter turns).
   const LH_AT = [1263, 1813]
   function placeLighthouse() {
     lighthouse = null
@@ -4803,13 +5317,13 @@ export function createScene(initial) {
         ey = dy
       }
     }
-    const yaw = Math.atan2(ex, -ey)
+    const yaw = Math.round(Math.atan2(ex, -ey) / (Math.PI / 2)) * (Math.PI / 2)
     const cell = turned(x, y, yaw)
     const base = Math.max(1, floorMap[cell(0, 0)] || 1)
-    const isLight = footprint(lighthouseAt, -5, 5, -5, 5)
+    const isLight = footprint(lighthouseAt, -12, 12, -11, 13)
     const M = MONUMENTS.lighthouse
-    for (let f = -6; f <= 6; f++) {
-      for (let a = -6; a <= 6; a++) {
+    for (let f = -12; f <= 14; f++) {
+      for (let a = -13; a <= 13; a++) {
         const o = cell(a, f)
         if (isLight(a, f)) monumentCell(o, base, M, a, f)
         else if (matMap[o] >= 4 && !parkMap[o] && !houseMap[o]) {
@@ -4874,7 +5388,7 @@ export function createScene(initial) {
       worldLog.warn('no shore for the library')
       return
     }
-    const isLib = footprint(libraryAt, -LB_W, LB_W, -LB_BACK, 9)
+    const isLib = footprint(libraryAt, -Math.ceil(LB_W), Math.ceil(LB_W), -LB_BACK, 9)
     let best = null
     let bestScore = -1e9
     for (let back = 20; back <= 140; back += 6) {
@@ -10010,6 +10524,21 @@ export function createScene(initial) {
     setDev,
     devWheel,
     toggleDevClouds,
+    /** debugging: the developer view, turned on if it is off, centred on the map cell (x, y), with the heading, zoom and tilt if given */
+    devAt(x, y, yaw, zoom, tilt) {
+      if (!devOn) toggleDev()
+      dev.x = x
+      dev.y = y
+      if (yaw != null) dev.yaw = yaw
+      if (zoom != null) dev.zoom = clamp(zoom, DEV_ZOOM_MIN, DEV_ZOOM_MAX)
+      if (tilt != null) dev.tilt = clamp(tilt, DEV_TILT_MIN, DEV_TILT_MAX)
+      dev.alt = devGround()
+    },
+    /** debugging: the map cell each monument stands on, by name (for devAt) */
+    get places() {
+      const at = (m) => (m ? [m.x | 0, m.y | 0] : null)
+      return { chapel: at(chapel), temple: at(temple), museum: at(museum), church: at(church), library: at(library), lighthouse: at(lighthouse), fountain: at(lakeFountain) }
+    },
     /** the developer view is on */
     get devView() { return devOn },
     /** the map cell under the mouse while the developer view is on, or null */
