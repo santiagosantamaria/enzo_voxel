@@ -632,12 +632,17 @@ const WALK_NEAR = 0.8
 /** the aerial view aboard: a fixed diagonal, and the look-down (height : depth on screen is 1 : vTan, so tan of the angle) */
 const BOAT_ISO_YAW = Math.PI / 4
 const BOAT_ISO_TAN = 0.62
+// When something is placed by where it sits on the map ("the top right of the island", "left of the church"),
+// the picture is the developer view at the heading it starts on (BOAT_ISO_YAW). Screen right is
+// (cos yaw, −sin yaw) and screen up is (−sin yaw, −cos yaw). The numbers at the bottom left are the map
+// cell under the mouse, x then y.
 /** there, clouds open (and a plane turns to a ghost) within this many units of the boat's middle, BOAT_ISO_MID up */
 const BOAT_ISO_HOLE = 27
 const BOAT_ISO_MID = 5.5
 // the developer view (I and Q together): a free camera over the map, with the aerial view aboard and tied to
 // nothing. W A S D move it across the screen, ← → turn it, ↑ ↓ tilt it, the wheel zooms, Shift hurries it.
 // Each time it starts, the heading, the zoom and the tilt are as aboard. C shows or hides the clouds.
+// Places on the map are described in this view, at the heading it starts on. See the note by BOAT_ISO_YAW.
 const DEV_ZOOM = 4 // pixels a unit at the start, as aboard …
 const DEV_ZOOM_MIN = 1 // … how far out …
 const DEV_ZOOM_MAX = 32 // … and how far in it goes
@@ -2180,6 +2185,73 @@ function libraryAt(a, f, z) {
   return libBlock(a, A, f, z)
 }
 
+// ── The lighthouse: on a headland of the church's island, as tall as the bell tower. A square classical
+// house for a foot, then a stone shaft, plain below and diapered in diamonds above, a gallery, and a glass
+// lantern under a little dome and a finial. The lantern is a lamp, so at night it stays lit. lighthouseAt
+// as chapelAt: across, forward (the door faces +f, out to sea), up.
+const LH_TOP = CU_TOP
+const LH_HOUSE = 5.6
+const LH_SHAFT0 = 6.5
+const LH_GALLERY = 25.2
+const LH_LANTERN = 27.4
+function lhRadius(z) {
+  if (z < LH_SHAFT0) return 0
+  if (z < LH_GALLERY) return 2.05 - (z - LH_SHAFT0) * 0.022
+  if (z < LH_GALLERY + 1.15) return 2.55
+  if (z < LH_LANTERN) return 1.15
+  if (z < 30.6) return 1.35
+  if (z < 32.1) return 1.15 * Math.sqrt(Math.max(0, 1 - ((z - 30.6) / 1.5) ** 2))
+  return z < LH_TOP ? 0.12 : 0
+}
+function lighthouseAt(a, f, z) {
+  const A = Math.abs(a)
+  const F = Math.abs(f)
+  const r = Math.hypot(a, f)
+  if (z < 0 || z > LH_TOP || r > 4.6 && z > 1.3) return 0
+  if (z < 1.15) return A <= 4.35 && F <= 4.35 ? YM_TRAV : 0
+  if (z < LH_HOUSE) {
+    if (A > 3.05 || F > 3.05) return 0
+    const edge = A > 2.72 || F > 2.72
+    if (z > LH_HOUSE - 0.45) return A <= 3.25 && F <= 3.25 ? YM_CREAM : 0
+    if (edge) return YM_TRAV
+    if (F > 2.55 && A < 0.7 && z > 0.4 && z < 3.3) return YM_WOOD
+    if (A > 1.5 && A < 2.35 && z > 2.2 && z < 3.6 && F > 2.4) return YM_WINDOW
+    return YM_LIME
+  }
+  if (z < LH_SHAFT0) return r <= 2.45 ? YM_CREAM : 0
+  if (z < LH_GALLERY) {
+    const rad = lhRadius(z)
+    if (r > rad) return 0
+    const skin = r > rad - 0.28
+    if (!skin) return YM_TRAV
+    if ((z > 12.2 && z < 12.55) || (z > 18.4 && z < 18.75)) return YM_CREAM
+    if (z > 14) {
+      const th = Math.atan2(f, a)
+      const p = th * rad * 0.85 + z * 0.72
+      const q = th * rad * 0.85 - z * 0.72
+      if (Math.abs(p - Math.round(p)) < 0.1 || Math.abs(q - Math.round(q)) < 0.1) return YM_CREAM
+    }
+    return YM_TRAV
+  }
+  if (z < LH_GALLERY + 0.35) return r <= 2.6 ? YM_CREAM : 0
+  if (z < LH_LANTERN) {
+    if (r > 2.15 && r <= 2.55) {
+      const th = Math.atan2(f, a) * 8 / Math.PI
+      return Math.abs(th - Math.round(th)) < 0.18 || z > LH_LANTERN - 0.28 ? YM_IRON : 0
+    }
+    return r <= 1.2 ? YM_TRAV : 0
+  }
+  if (z < 30.4) {
+    if (r > 1.35) return 0
+    if (r > 1.05) return YM_IRON
+    const th = Math.atan2(f, a) * 6 / Math.PI
+    return Math.abs(th - Math.round(th)) < 0.22 ? YM_IRON : YM_LAMP
+  }
+  const rad = lhRadius(z)
+  if (z < 32.15) return r <= rad ? YM_LEAD : 0
+  return r <= 0.14 ? YM_IRON : 0
+}
+
 // The chapel, the temple, the museum, the church, the library and the fountain are built the same way, at three levels of detail, far to near.
 const MON_LOD = [0.5, 0.25, 0.125]
 const MONUMENTS = {
@@ -2188,6 +2260,7 @@ const MONUMENTS = {
   museum: { at: museumAt, side: 14.5, back: 7.5, fore: 9.1, top: MU_TOP, reach: 17, mid: 6, models: [], build: null },
   church: { at: churchAt, side: 8.3, back: 16, fore: 15.8, top: CU_TOP, reach: 28, mid: 12, models: [], build: null },
   library: { at: libraryAt, side: LB_W + 0.5, back: LB_BACK + 0.4, fore: 8.8, top: LB_TOP, reach: 18, mid: 6, models: [], build: null },
+  lighthouse: { at: lighthouseAt, side: 4.6, back: 4.6, fore: 4.6, top: LH_TOP, reach: 22, mid: 16, models: [], build: null },
   fountain: { at: fountainAt, side: FO_BALL + 0.9, back: -FO_HOOPS[0] + 0.3, fore: FO_BALL + 0.9, top: FO_TOP, reach: 16, mid: 3, models: [], build: null },
 }
 /**
@@ -2576,6 +2649,7 @@ export function createScene(initial) {
   let temple = null
   let museum = null
   let church = null
+  let lighthouse = null
   let library = null
   let lakeFountain = null
   const monumentTop = new Map()
@@ -2721,6 +2795,7 @@ export function createScene(initial) {
     placeTemple()
     placeMuseum()
     placeChurch()
+    placeLighthouse()
     placeFountain()
     placeLibrary()
     placeLamps()
@@ -2746,6 +2821,7 @@ export function createScene(initial) {
       museum: museum ? [museum.x | 0, museum.y | 0] : null,
       church: church ? [church.x | 0, church.y | 0] : null,
       library: library ? [library.x | 0, library.y | 0] : null,
+      lighthouse: lighthouse ? [lighthouse.x | 0, lighthouse.y | 0] : null,
       fountain: lakeFountain ? [lakeFountain.x | 0, lakeFountain.y | 0] : null,
       props: props.length,
       flowers: flowerN,
@@ -4689,6 +4765,66 @@ export function createScene(initial) {
     return { base, ends }
   }
 
+  // The lighthouse: the cell pointed in the developer view (the numbers at the bottom left). Its door faces the water.
+  const LH_AT = [1263, 1813]
+  function placeLighthouse() {
+    lighthouse = null
+    let x = LH_AT[0]
+    let y = LH_AT[1]
+    if (matAt(x, y) < 4) {
+      let found = null
+      let bestD = 1e9
+      for (let r = 1; r <= 12 && !found; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue
+            if (matAt(x + dx, y + dy) < 4) continue
+            const d = dx * dx + dy * dy
+            if (d < bestD) { bestD = d; found = [x + dx, y + dy] }
+          }
+        }
+      }
+      if (!found) {
+        worldLog.warn('lighthouse cell is water', { at: LH_AT })
+        return
+      }
+      x = found[0]
+      y = found[1]
+    }
+    let ex = 1
+    let ey = 0
+    let nearD = 1e9
+    for (let dy = -48; dy <= 48; dy++) {
+      for (let dx = -48; dx <= 48; dx++) {
+        const d = dx * dx + dy * dy
+        if (d === 0 || d >= nearD || matAt(x + dx, y + dy) >= 4) continue
+        nearD = d
+        ex = dx
+        ey = dy
+      }
+    }
+    const yaw = Math.atan2(ex, -ey)
+    const cell = turned(x, y, yaw)
+    const base = Math.max(1, floorMap[cell(0, 0)] || 1)
+    const isLight = footprint(lighthouseAt, -5, 5, -5, 5)
+    const M = MONUMENTS.lighthouse
+    for (let f = -6; f <= 6; f++) {
+      for (let a = -6; a <= 6; a++) {
+        const o = cell(a, f)
+        if (isLight(a, f)) monumentCell(o, base, M, a, f)
+        else if (matMap[o] >= 4 && !parkMap[o] && !houseMap[o]) {
+          matMap[o] = M_LAWN
+          heightMap[o] = floorMap[o] = base
+          parkMap[o] = 3
+        }
+      }
+    }
+    lighthouse = { x: x + 0.5, y: y + 0.5, z: base, yaw }
+    monumentModel(M, 0)
+    monumentModel(M, 1)
+    worldLog.info('lighthouse', { at: [x, y] })
+  }
+
   // The library: inland of the bay the church shares with the nearby villas, up the hill from the middle of
   // that shore, far enough that the water stays well clear of its grounds. Its door faces back down toward the
   // water. Open grass all round it, as the hills have, a Roman urn either side of the way in, cypresses down
@@ -5553,6 +5689,22 @@ export function createScene(initial) {
   function pointerLeave() {
     pointerOn = false
     holding = false
+  }
+  // the map cell under the mouse in the developer view: the screen point, set down onto the ground
+  function cursorCell() {
+    if (!devOn || !pointerOn || !(vS > 1e-6) || !(vTan > 1e-6)) return null
+    const across = (pointerX - vCx) / vS
+    const up = (vCy - pointerY) / vS
+    let x = cam.x
+    let y = cam.y
+    let g = 0
+    for (let i = 0; i < 6; i++) {
+      const depth = (up - g) / vTan
+      x = cam.x + vCos * across - vSin * depth
+      y = cam.y - vSin * across - vCos * depth
+      g = groundAt(x, y) - cam.alt
+    }
+    return { x: (Math.floor(x) & NM), y: (Math.floor(y) & NM) }
   }
   function press() {
     if (devOn) return
@@ -9029,6 +9181,14 @@ export function createScene(initial) {
     if (temple) drawMonument(temple, MONUMENTS.temple)
     if (museum) drawMonument(museum, MONUMENTS.museum)
     if (church) drawMonument(church, MONUMENTS.church)
+    if (lighthouse) {
+      drawMonument(lighthouse, MONUMENTS.lighthouse)
+      if (lampK > 0) {
+        const x = lighthouse.x - N * Math.round((lighthouse.x - cam.x) / N)
+        const y = lighthouse.y - N * Math.round((lighthouse.y - cam.y) / N)
+        if (project(x, y, lighthouse.z + LH_LANTERN)) glow(prX, prY, clamp(prM * 7, 2.5, 18), LAMP_WARM_GLOW, 0.9 * lampK)
+      }
+    }
     if (library) drawMonument(library, MONUMENTS.library)
     if (lakeFountain) {
       drawMonument(lakeFountain, MONUMENTS.fountain)
@@ -9852,6 +10012,8 @@ export function createScene(initial) {
     toggleDevClouds,
     /** the developer view is on */
     get devView() { return devOn },
+    /** the map cell under the mouse while the developer view is on, or null */
+    get cursorCell() { return cursorCell() },
     /** the developer view shows the clouds */
     get devClouds() { return devClouds },
     setWalk,

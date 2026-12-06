@@ -114,6 +114,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
 
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
+  const cursorRef = useRef(null)
   const fireRef = useRef(null)
   const sceneRef = useRef(null)
   const paramsRef = useRef(params)
@@ -218,6 +219,14 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       last = now
       if (!scene.width) return
       scene.step(dt)
+      const spot = cursorRef.current
+      if (spot) {
+        if (scene.devView) {
+          const c = scene.cursorCell
+          spot.textContent = c ? c.x + ', ' + c.y : ''
+          spot.style.visibility = c ? 'visible' : 'hidden'
+        } else spot.style.visibility = 'hidden'
+      }
       if (scene.indoorsAt !== indoorsRef.current) {
         indoorsRef.current = scene.indoorsAt
         setIndoors(scene.indoorsAt)
@@ -673,6 +682,11 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
         />
       </div>
       <FaustBook reading={atBook} />
+      <p
+        ref={cursorRef}
+        className="pointer-events-none absolute z-10 rounded-[3px] bg-[#0b1a33]/55 px-2.5 py-1.5 font-mono text-[13px] tabular-nums tracking-[0.08em] text-white/90"
+        style={{ left: 'max(12px, env(safe-area-inset-left))', bottom: 'max(12px, env(safe-area-inset-bottom))', textShadow: '0 1px 0 rgba(0,0,0,.45)', visibility: 'hidden' }}
+      />
       {showHint && !quietInside && (
         <div
           className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-opacity duration-700 ${!devView && (buttons || hint.mode === 'cockpit' || (onFoot && (footView === 'first' || indoors))) ? 'top-4' : 'bottom-4'}`}
