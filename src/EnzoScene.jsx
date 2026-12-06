@@ -590,11 +590,12 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
     wrapRef.current?.focus({ preventScroll: true })
   }
   const hints = buttons ? TOUCH_HINTS : HINTS
-  const footHint = !onFoot ? null
+  const quietInside = indoors === 'church' || indoors === 'library'
+  const footHint = !onFoot || quietInside ? null
     : indoors
       ? (buttons
-        ? `Drag to walk round the ${indoors === 'church' ? 'church' : indoors === 'library' ? 'library' : 'gallery'}${indoors === 'library' ? ' · Walk up to the book stand to read' : ''} · Walk out by the door · Fly back to the plane`
-        : `W S walk · A D step aside · ← → turn${indoors === 'library' ? ' · Walk up to the book stand to read' : ''} · Walk out by the door · V back to the plane`)
+        ? 'Drag to walk round the gallery · Walk out by the door · Fly back to the plane'
+        : 'W S walk · A D step aside · ← → turn · Walk out by the door · V back to the plane')
     : buttons
       ? (aboard
         ? `Tap to sail or stop · Drag the way to steer · Ashore near land · View for ${footView === 'first' ? 'overhead' : 'first person'} · Fly back to the plane`
@@ -672,7 +673,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
         />
       </div>
       <FaustBook reading={atBook} />
-      {showHint && (
+      {showHint && !quietInside && (
         <div
           className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-opacity duration-700 ${!devView && (buttons || hint.mode === 'cockpit' || (onFoot && (footView === 'first' || indoors))) ? 'top-4' : 'bottom-4'}`}
           style={{ opacity: onFoot || devView || hint.on ? 1 : 0 }}
@@ -698,6 +699,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       )}
       {buttons && (
         <>
+          {!quietInside && (
           <button
             type="button"
             aria-label={onFoot ? 'Back to the plane' : 'Walk: put the man down on land nearby'}
@@ -710,6 +712,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
           >
             {onFoot ? 'Fly' : 'Walk'}
           </button>
+          )}
           {onFoot && canBoard && (
             <button
               type="button"

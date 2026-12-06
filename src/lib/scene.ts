@@ -3189,6 +3189,22 @@ export function createScene(initial) {
     // 1 with the wind, −1 into it. Heading and wind share the jet's forward axis.
     return Math.sin(yaw) * Math.sin(windYaw) + Math.cos(yaw) * Math.cos(windYaw)
   }
+  const NO_GO = 0.8 // inside this of the wind's eye the sails will not draw, about 45°
+  /** angle off the wind's eye: 0 dead into it, π running dead before it; and which side it is on */
+  function offTheWind(yaw) {
+    const into = wrapAngle(yaw - windYaw - Math.PI)
+    return { into, beta: Math.abs(into) }
+  }
+  /** how hard the sails drive, 0 in irons up to 1 on a reach. Upwind of the no-go angle there is nothing. */
+  function sailDrive(yaw) {
+    const { beta } = offTheWind(yaw)
+    if (beta < NO_GO) return 0
+    if (beta < Math.PI / 2) {
+      const t = (beta - NO_GO) / (Math.PI / 2 - NO_GO)
+      return 0.48 + 0.52 * Math.sin(t * Math.PI / 2)
+    }
+    return 1 - 0.28 * ((beta - Math.PI / 2) / (Math.PI / 2))
+  }
 
   function placeDocks() {
     docks.length = 0
@@ -6322,9 +6338,14 @@ export function createScene(initial) {
         if (walkMove > 0) castOff(b)
       }
       if (sailing) {
-        const spd = 12 * (1 + 0.42 * windAlong(b.yaw))
-        const nx = b.x + Math.sin(b.yaw) * spd * dt
-        const ny = b.y - Math.cos(b.yaw) * spd * dt
+        const drive = sailDrive(b.yaw)
+        const spd = 15 * drive
+        const sn = Math.sin(b.yaw)
+        const cs = Math.cos(b.yaw)
+        // a little leeway, down the wind, most when it is on the beam
+        const lee = 2.4 * drive * Math.abs(Math.sin(wrapAngle(windYaw - b.yaw)))
+        const nx = b.x + sn * spd * dt + Math.sin(windYaw) * lee * dt
+        const ny = b.y - cs * spd * dt - Math.cos(windYaw) * lee * dt
         if (matAt(nx, ny) < 4) {
           b.x = wrapPos(nx)
           b.y = wrapPos(ny)
@@ -6724,10 +6745,13 @@ export function createScene(initial) {
       }
       const crowd = crowdTurn(b)
       if (crowd) want = clamp(want + crowd, -1.6, 1.6)
+      // in irons they cannot hold on: they fall off onto a tack, the way a boat must to fetch upwind
+      const { into, beta } = offTheWind(b.yaw)
+      if (beta < NO_GO) want = (Math.abs(into) < 0.05 ? (b.phase < Math.PI ? 1 : -1) : into > 0 ? 1 : -1) * 1.15
       b.turn += (want - b.turn) * (1 - Math.exp(-dt * 2.4))
       const rate = ahead < 14 ? 1.7 : 1.05
       b.yaw = wrapAngle(b.yaw + b.turn * dt * rate)
-      let spd = b.speed * (ahead < 18 ? 0.55 : 1) * (1 - 0.35 * Math.min(1, Math.abs(b.turn)))
+      let spd = b.speed * sailDrive(b.yaw) * (ahead < 18 ? 0.55 : 1) * (1 - 0.35 * Math.min(1, Math.abs(b.turn)))
       if (crowd) spd *= 0.7
       if (homing && homing.dist < 36) spd *= clamp(homing.dist / 22, 0.4, 1)
       const sn = Math.sin(b.yaw)
@@ -6756,25 +6780,30 @@ export function createScene(initial) {
     replenishDocks(dt)
   }
 
-  // Sails up while under way, furled when moored or stopped. The boom swings out to leeward, further the
-  // more the wind is from behind, and crosses over (a gybe) when the wind changes side. The hull heels away
-  // from the wind, most on a reach.
+  // Sails up while under way, furled when moored or stopped. The boom lies off to leeward, sheeted in when
+  // close hauled and eased as the wind comes aft, and it shivers amidships in irons. It crosses over (a gybe)
+  // when the wind changes side. The hull heels away from the wind, most on a reach.
   function trimSails(dt) {
     const ease = (k) => 1 - Math.exp(-dt * k)
     for (let i = 0; i < boats.length; i++) {
       const b = boats[i]
       const going = i === aboard ? sailing : !b.moored
-      b.v = going ? (i === aboard ? 12 * (1 + 0.42 * windAlong(b.yaw)) : b.speed) : 0
+      const drive = sailDrive(b.yaw)
+      b.v = going ? (i === aboard ? 15 : b.speed) * drive : 0
       b.sail += ((going ? 1 : 0) - b.sail) * ease(going ? 0.9 : 1.6)
       const rel = wrapAngle(windYaw - b.yaw)
       const across = Math.sin(rel)
-      const off = Math.PI - Math.abs(rel) // 0 head to wind … π dead downwind
-      const swing = clamp((off - 0.45) * 0.62, 0.1, 1.3)
+      const { beta } = offTheWind(b.yaw)
       let side = b.boom >= 0 ? 1 : -1
       if (Math.abs(across) > 0.12) side = across > 0 ? 1 : -1
-      const boomGoal = going ? side * swing : Math.sin(time * 0.4 + b.phase) * 0.05
+      let boomGoal
+      if (!going) boomGoal = Math.sin(time * 0.4 + b.phase) * 0.05
+      else if (beta < NO_GO) boomGoal = Math.sin(time * 2.4 + b.phase) * 0.16 * b.sail
+      else boomGoal = side * (0.25 + clamp((beta - NO_GO) / (Math.PI - NO_GO), 0, 1) * 1.12)
       b.boom += (boomGoal - b.boom) * ease(1.8)
-      const heelGoal = going ? side * 0.2 * Math.pow(Math.abs(across), 0.8) * b.sail * clamp(b.v / 7, 0.4, 1.3) : 0
+      const heelGoal = going && beta >= NO_GO
+        ? side * 0.22 * Math.sin(Math.min(beta, Math.PI - beta)) * b.sail * clamp(b.v / 7, 0.35, 1.25)
+        : 0
       b.heel += (heelGoal - b.heel) * ease(1.2)
     }
   }
