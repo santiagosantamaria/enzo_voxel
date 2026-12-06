@@ -283,7 +283,8 @@ function normalise(field) {
 //        villa gardens: 43 box hedge · 44 stone (fountain rim) · 45 fountain water · 46 plinth and spout
 //        47–49 flowers: pink, yellow, white · 50 clipped lawn · 51–52 paving, light and dark
 //        houses: 53 white stone wall (the corner pilasters) · 54–55 the stone portal bay of a house of two
-//        and three floors · 56–58 only colours on a facade: shutter slats, iron, the door
+//        and three floors · 56–58 only colours on a facade: shutter slats, iron, the door · 59–60 portal bays
+//        the stream: 61 its water · 62 white water, where it drops (drawn as the sea's water, not the sea)
 const MAT_TOP = [
   [36, 104, 180], [44, 124, 198], [66, 160, 216], [104, 204, 214],
   [238, 220, 164], [222, 200, 140],
@@ -305,6 +306,7 @@ const MAT_TOP = [
   [206, 198, 182], [188, 180, 164],
   [178, 86, 58], [178, 86, 58], [178, 86, 58], [36, 70, 50], [46, 46, 52], [100, 62, 40],
   [178, 86, 58], [178, 86, 58],
+  [70, 150, 204], [186, 220, 236],
 ]
 const MAT_SIDE = [
   [36, 104, 180], [44, 124, 198], [66, 160, 216], [104, 204, 214],
@@ -327,6 +329,7 @@ const MAT_SIDE = [
   [150, 142, 130], [150, 142, 130],
   [236, 230, 214], [228, 186, 108], [238, 224, 190], [36, 70, 50], [46, 46, 52], [100, 62, 40],
   [224, 158, 120], [236, 210, 132],
+  [70, 150, 204], [186, 220, 236],
 ]
 const NMAT = MAT_TOP.length
 const WALLS = [17, 18, 19, 27] // stucco colours; the windowed wall of each is WINDOWED[i]
@@ -336,6 +339,9 @@ const M_PORTAL = [54, 55, 59, 60] // the bay with the door, in each wall colour 
 const M_SLAT = 56
 const M_IRON = 57
 const M_DOOR = 58
+/** the stream's water, and its white water where it drops: drawn as water (the sea is 0–3), but not the sea */
+const M_STREAM = 61
+const M_RAPID = 62
 /** walls and roofs: not walkable, a bomb knocks them down to the house's floor */
 const isBuilt = (m) => (m >= 17 && m <= 22) || (m >= 27 && m <= 33) || (m >= 53 && m <= 55) || m === 59 || m === 60
 const FLOOR_H = 5
@@ -551,6 +557,8 @@ const YACHT_COL = [
   [198, 46, 52],
   // the library's walls: a honey limestone, and the darker lines of its joints
   [214, 188, 142], [166, 142, 106],
+  // the man's red wool scarf, up in the mountains
+  [204, 38, 44],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -599,8 +607,9 @@ const YM_PATINA = 62
 const YM_BLOSSOM = 63
 const YM_ASHLAR = 64
 const YM_ASHLAR_J = 65
-const YM_GLASS = 66
-const YM_LAMP = 67
+const YM_SCARF = 66
+const YM_GLASS = 67
+const YM_LAMP = 68
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -793,7 +802,8 @@ function makeBoat(x, y, yaw, kind, hull, moored, speed, phase) {
 
 // The man, in the same units as the boats (across, forward, up), as voxels of PERSON_G with
 // normals, drawn by the boat rasterizer. About 5.5 tall: straw boater, striped shirt, navy
-// trousers. Each voxel has a part: 0 body · 1 left leg · 2 right leg · 3 left arm · 4 right arm.
+// trousers. Each voxel has a part: 0 body · 1 left leg · 2 right leg · 3 left arm · 4 right arm
+// (· 5 the loose end of his scarf, SCARF_TAIL).
 // Legs swing about the hip, arms about the shoulder.
 const PERSON_G = 0.25
 const PERSON_HIP = 2
@@ -883,7 +893,15 @@ function figureModel(build) {
     K: Uint8Array.from(K), P: Uint8Array.from(P),
   }
 }
-const PERSON = figureModel((box, one) => {
+// Up in the mountains he wears a red wool scarf (PERSON_SCARF): wound thick round his neck, one end down
+// his front and the other out behind him, on part SCARF_TAIL, which the wind lifts and flutters
+// (drawWalker). He has it on when he stands on the rock (SCARF_HIGH and up) or within SCARF_SNOW of snow.
+const SCARF_TAIL = 5
+const SCARF_NECK = 3.5 // where the tail hangs from, at the back of the scarf
+const SCARF_BACK = -0.5
+const SCARF_HIGH = 19
+const SCARF_SNOW = 6
+const manModel = (scarf) => figureModel((box, one) => {
   const g = PERSON_G
   // the shirt: navy stripes on white, every other row, plain at the shoulders
   const stripes = (z0) => (i, j, k) => {
@@ -903,7 +921,13 @@ const PERSON = figureModel((box, one) => {
     box(a0, a0 + 0.25, -0.25, 0.25, 2, 3.75, part, stripes(2), [s, 0, 0]) // sleeve
     box(a0, a0 + 0.25, -0.25, 0.25, 1.75, 2, part, one(YM_SKIN), [s, 0, 0]) // hand
   }
-  box(-0.125, 0.125, -0.125, 0.125, 3.75, 4, 0, one(YM_SKIN)) // neck
+  if (!scarf) box(-0.125, 0.125, -0.125, 0.125, 3.75, 4, 0, one(YM_SKIN)) // neck
+  else {
+    box(-0.5, 0.5, -0.5, 0.5, SCARF_NECK, 4, 0, one(YM_SCARF)) // wound round the neck, over the collar
+    box(0.125, 0.375, 0.375, 0.625, 2.75, SCARF_NECK, 0, one(YM_SCARF), [0, 1, 0]) // an end down his front
+    box(-0.5, 0, SCARF_BACK - 0.125, SCARF_BACK + 0.125, SCARF_NECK - 1, SCARF_NECK, SCARF_TAIL, one(YM_SCARF),
+      [0, -1, 0]) // the other end, behind
+  }
   // the head: hair at the back and sides, eyes on the face
   box(-0.375, 0.375, -0.375, 0.375, 4, 4.75, 0, (i, j, k, na, nf) => {
     if (j === nf - 1) return k === 1 && i !== 1 ? YM_BAND : YM_SKIN
@@ -915,6 +939,8 @@ const PERSON = figureModel((box, one) => {
     (i, j, k, na, nf) => (i === 0 || i === na - 1) && (j === 0 || j === nf - 1))
   box(-0.375, 0.375, -0.375, 0.375, 5, 5.5, 0, (i, j, k) => (k === 0 ? YM_BAND : YM_STRAW))
 })
+const PERSON = manModel(false)
+const PERSON_SCARF = manModel(true)
 
 // The woman on the floating dock, on the man's frame so she poses the same way (posePerson): a coral
 // sundress to the knee with a white sash, its straps over bare shoulders, bare arms and slim bare shins,
@@ -3141,7 +3167,7 @@ export function createScene(initial) {
   const GW = {
     heightMap, matMap, cloudN, nz, stamp: 0, dirty: [],
     bloom: BLOOM, facade: FACADE, // per material: a flower drawn as a bloom; a house wall's facade
-    consts: { N, NC, CLOUD_ALT, CK, ZTOP, FLOOR_H, JET_W, JET_L, PIV_K, EPS, FOG_STEPS, M_HSTONE, M_SLAT, M_IRON, M_DOOR, FAC_L1, FAC_L2, FAC_L3, F_ROOF, FAC_WALK },
+    consts: { N, NC, CLOUD_ALT, CK, ZTOP, FLOOR_H, JET_W, JET_L, PIV_K, EPS, FOG_STEPS, M_HSTONE, M_SLAT, M_IRON, M_DOOR, M_STREAM, M_RAPID, FAC_L1, FAC_L2, FAC_L3, F_ROOF, FAC_WALK },
   }
   let spawnX = N / 2
   let spawnY = N / 2
@@ -3311,6 +3337,7 @@ export function createScene(initial) {
     placeLighthouse()
     placeFountain()
     placeLibrary()
+    placeStream()
     placeLamps()
     placeBoats(rnd)
     placeLife(rnd)
@@ -5276,6 +5303,160 @@ export function createScene(initial) {
       ends.push(f - 1)
     }
     return { base, ends }
+  }
+
+  // The stream: from the snow on the mountain at STREAM_FROM down to the sea at STREAM_TO (map cells, as the
+  // developer view shows them). It winds, drawn toward the low ground where the terraces' edges bend uphill,
+  // and widens as it goes. Its water runs a step below the ground either side and drops where the ground does,
+  // white where it drops; where the rock gives onto the meadow it falls the height of a floor into a pool
+  // carved deeper, with boulders round it and in it, and a few more along the banks. Its water is drawn as the
+  // sea's but is not the sea, so the boats, the fish and the rest keep to the sea. Like the chapel it takes
+  // nothing from the random stream.
+  const STREAM_FROM = [1140, 180]
+  const STREAM_TO = [1260, 151]
+  const STREAM_FALL = 2 // how much deeper than the ground the pool under the falls is carved
+  function placeStream() {
+    const [x0, y0] = STREAM_FROM
+    const [x1, y1] = STREAM_TO
+    const len = Math.hypot(x1 - x0, y1 - y0)
+    const ux = (x1 - x0) / len // along …
+    const uy = (y1 - y0) / len
+    const nx = -uy // … and across
+    const ny = ux
+    const cellOf = (x, y) => ((Math.round(y) & NM) << NSHIFT) | (Math.round(x) & NM)
+    if (floorMap[cellOf(x0, y0)] < 19) {
+      worldLog.warn('the stream would not start on the mountain', { at: STREAM_FROM })
+      return
+    }
+    // its course, a sample every half cell: a meander, pulled across toward the lowest ground within reach,
+    // smoothed, and still at either end
+    const S = Math.ceil(len * 2)
+    const off = new Float32Array(S + 1)
+    for (let i = 0; i <= S; i++) {
+      const t = i / S
+      const wav = 7 * Math.sin(2 * Math.PI * 1.7 * t + 0.7) + 4 * Math.sin(2 * Math.PI * 3.4 * t + 2.1) + 1.5 * Math.sin(2 * Math.PI * 6.9 * t + 4)
+      const cx = x0 + ux * len * t + nx * wav
+      const cy = y0 + uy * len * t + ny * wav
+      let pull = 0
+      let low = Infinity
+      for (let k = -6; k <= 6; k++) {
+        const c = floorMap[cellOf(cx + nx * k, cy + ny * k)] + Math.abs(k) * 0.35
+        if (c < low) {
+          low = c
+          pull = k
+        }
+      }
+      off[i] = Math.sin(Math.PI * t) ** 0.6 * (wav + pull)
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const src = off.slice()
+      for (let i = 1; i < S; i++) {
+        let sum = 0
+        let n = 0
+        for (let k = -6; k <= 6; k++) {
+          const j = i + k
+          if (j < 0 || j > S) continue
+          sum += src[j]
+          n++
+        }
+        off[i] = sum / n
+      }
+    }
+    const px = new Float32Array(S + 1)
+    const py = new Float32Array(S + 1)
+    for (let i = 0; i <= S; i++) {
+      px[i] = x0 + ux * len * (i / S) + nx * off[i]
+      py[i] = y0 + uy * len * (i / S) + ny * off[i]
+    }
+    // half its width: narrow off the snow, wider at the sea, and wider again in the pool under the falls
+    let fall = -1
+    const half = (i) => {
+      const pool = fall >= 0 && i >= fall - 1 && i <= fall + 12 ? Math.sin((Math.PI * (i - fall + 1)) / 14) * 1.4 : 0
+      return 1.0 + (1.3 * i) / S + pool
+    }
+    // its water, sample by sample: a step under the lowest ground near it, and never rising. The falls are
+    // where it first comes down off the rock; the pool under them is carved deeper, and the water runs on at
+    // that level until the ground comes down to it.
+    const level = new Int16Array(S + 1)
+    let L = 255
+    for (let i = 0; i <= S; i++) {
+      const r = half(i) + 1.5
+      let low = 255
+      for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) {
+        for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+          if (dx * dx + dy * dy > r * r) continue
+          const o = cellOf(px[i] + dx, py[i] + dy)
+          if (matMap[o] >= 4) low = Math.min(low, floorMap[o])
+        }
+      }
+      if (low === 255) low = 0
+      let want = low - 1
+      if (fall < 0 && i > 0 && low <= 16) {
+        fall = i
+        want -= STREAM_FALL
+      }
+      L = Math.max(0, Math.min(L, want))
+      level[i] = L
+    }
+    // white water: a little either side of each drop, and over the lip and in the pool under the falls
+    const white = (i) => {
+      if (fall >= 0 && i >= fall - 3 && i <= fall + 5) return true
+      const a = level[Math.max(0, i - 2)]
+      const b = level[Math.min(S, i + 2)]
+      return a > b
+    }
+    // lay it: every cell within half its width of the course, but never the sea, a house or a garden
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (let i = 0; i <= S; i++) {
+      minX = Math.min(minX, px[i]); maxX = Math.max(maxX, px[i])
+      minY = Math.min(minY, py[i]); maxY = Math.max(maxY, py[i])
+    }
+    let cells = 0
+    let rocks = 0
+    for (let y = Math.floor(minY - 5); y <= Math.ceil(maxY + 5); y++) {
+      for (let x = Math.floor(minX - 5); x <= Math.ceil(maxX + 5); x++) {
+        let j = 0
+        let best = Infinity
+        for (let i = 0; i <= S; i++) {
+          const d = (px[i] - x) ** 2 + (py[i] - y) ** 2
+          if (d < best) {
+            best = d
+            j = i
+          }
+        }
+        const d = Math.sqrt(best)
+        const w = half(j)
+        const o = ((y & NM) << NSHIFT) | (x & NM)
+        if (matMap[o] < 4 || houseMap[o] || parkMap[o]) continue
+        const hs = hash8(o * 7 + 3)
+        const clump = hash8((((x >> 1) * 73) ^ ((y >> 1) * 151)) + 5) // boulders lie in clumps of a few cells
+        const stone = (k) => (k % 7 === 0 ? 13 : k % 2 === 0 ? 14 : 12)
+        if (d <= w) {
+          // in the pool and a little below it, a boulder or two standing out of the water
+          if (fall >= 0 && j >= fall + 3 && j <= fall + 10 && d < w - 0.6 && clump < 40) {
+            heightMap[o] = floorMap[o] = level[j] + 1
+            matMap[o] = stone(hs)
+            rocks++
+            continue
+          }
+          heightMap[o] = floorMap[o] = level[j]
+          matMap[o] = white(j) ? M_RAPID : M_STREAM
+          cells++
+          continue
+        }
+        // boulders on the banks: crowding round the falls and the pool, here and there along the rest
+        // (one step over the bank, and only on a bank at the water's edge: on the lip of a cut they would
+        // stand up out of the water like posts. Round the falls the banks are rocky, and higher.)
+        const nearFall = fall >= 0 && j >= fall - 5 && j <= fall + 14
+        if (d > w + 1.8 || heightMap[o] > floorMap[o] || floorMap[o] > level[j] + (nearFall ? 3 : 1)) continue
+        if (clump < (nearFall ? 110 : d < w + 1 ? 22 : 0) && hs < 220) {
+          heightMap[o] = floorMap[o] = Math.max(floorMap[o], level[j] + 1) + 1
+          matMap[o] = stone(hs)
+          rocks++
+        }
+      }
+    }
+    worldLog.info('stream', { from: STREAM_FROM, to: STREAM_TO, cells, rocks, falls: fall >= 0 ? [Math.round(px[fall]), Math.round(py[fall]), level[Math.max(0, fall - 1)] - level[fall]] : null })
   }
 
   // The lighthouse: the cell pointed in the developer view (the numbers at the bottom left). Its door faces the
@@ -8263,9 +8444,10 @@ export function createScene(initial) {
         }
         let top
         let side
-        if (mat < 4) {
+        if (mat < 4 || mat >= M_STREAM) {
+          // water, the sea's or the stream's: foam on the surf line and the stream's white water, sparkle in the sun close by
           top = shade ? topShade[mat] : topLit[mat]
-          if (mat === 3) {
+          if (mat === 3 || mat === M_RAPID) {
             if (((_nz[((gy & 255) << 8) | (gx & 255)] + tF) & 255) < 120) top = shade ? topShade[2] : foamCol
           } else if (shade === 0 && fine) {
             const n1 = _nz[((gy & 255) << 8) | (((gx + tW1) >> 2) & 255)]
@@ -9574,7 +9756,7 @@ export function createScene(initial) {
         z = pz + P.F[v] * s + dz * c
         nf = P.NF[v] * c - P.NZ[v] * s
         nz = P.NF[v] * s + P.NZ[v] * c
-      } else if (part >= 3) {
+      } else if (part === 3 || part === 4) {
         const s0 = part === 3 ? arm1 : arm2
         const c = Math.cos(s0)
         const s = Math.sin(s0)
@@ -9929,10 +10111,25 @@ export function createScene(initial) {
     }
   }
 
+  /** whether the man has his scarf on: up on the rock, or with snow within SCARF_SNOW */
+  function scarfWeather() {
+    if (walker.z >= SCARF_HIGH) return true
+    const x0 = walker.x | 0
+    const y0 = walker.y | 0
+    for (let dy = -SCARF_SNOW; dy <= SCARF_SNOW; dy++) {
+      for (let dx = -SCARF_SNOW; dx <= SCARF_SNOW; dx++) {
+        if (dx * dx + dy * dy > SCARF_SNOW * SCARF_SNOW) continue
+        const m = matMap[(((y0 + dy) & NM) << NSHIFT) | ((x0 + dx) & NM)]
+        if (m === 15 || m === 16) return true
+      }
+    }
+    return false
+  }
+
   function drawWalker() {
     if (!onFoot || (footView !== 0 && !devOn) || aboard >= 0) return
     ensureAkey()
-    const P = PERSON
+    const P = scarfWeather() ? PERSON_SCARF : PERSON
     if (benchDir !== 0) {
       // on the way to a bench, sat on it or getting up: his pose, turned his own way
       const q = benchPose()
@@ -9964,13 +10161,26 @@ export function createScene(initial) {
     // legs swing about the hip, each arm against its leg
     const swing = [0, 0.5 * stride, -0.5 * stride, -0.42 * stride, 0.42 * stride]
     for (let p = 0; p < 5; p++) { swingC[p] = Math.cos(swing[p]); swingS[p] = Math.sin(swing[p]) }
+    // the scarf's loose end, out behind him in the mountain wind, further when he walks, fluttering in a
+    // ripple that runs down it
+    const lift = 0.45 + (moving ? 0.5 : 0) + 0.12 * Math.sin(time * 2.3)
     for (let v = 0; v < P.n; v++) {
       const part = P.P[v]
       let f = P.F[v]
       let z = P.Z[v]
       let nf = P.NF[v]
       let nz = P.NZ[v]
-      if (part !== 0) {
+      if (part === SCARF_TAIL) {
+        const dz = z - SCARF_NECK
+        const th = -lift - 0.16 * Math.sin(time * 11 + dz * 3)
+        const c = Math.cos(th)
+        const s = Math.sin(th)
+        const df = P.F[v] - SCARF_BACK
+        f = SCARF_BACK + df * c - dz * s
+        z = SCARF_NECK + df * s + dz * c
+        nf = P.NF[v] * c - P.NZ[v] * s
+        nz = P.NF[v] * s + P.NZ[v] * c
+      } else if (part !== 0) {
         const c = swingC[part]
         const s = swingS[part]
         const piv = part < 3 ? PERSON_HIP : PERSON_SHOULDER
@@ -10530,6 +10740,20 @@ export function createScene(initial) {
       if (zoom != null) dev.zoom = clamp(zoom, DEV_ZOOM_MIN, DEV_ZOOM_MAX)
       if (tilt != null) dev.tilt = clamp(tilt, DEV_TILT_MIN, DEV_TILT_MAX)
       dev.alt = devGround()
+    },
+    /** debugging: the man on foot, standing on map cell (x, y) facing yaw */
+    walkAt(x, y, yaw) {
+      if (!onFoot && !toggleFoot()) return false
+      walker.x = x + 0.5
+      walker.y = y + 0.5
+      if (yaw != null) walker.yaw = yaw
+      walker.z = walkFloor(walker.x, walker.y)
+      return true
+    },
+    /** debugging: what is at map cell (x, y): its height (trees and roofs included), the ground's, its material, what it is part of */
+    cellAt(x, y) {
+      const o = ((y & NM) << NSHIFT) | (x & NM)
+      return { h: heightMap[o], floor: floorMap[o], mat: matMap[o], park: parkMap[o], house: houseMap[o] }
     },
     /** debugging: the map cell each monument stands on, by name (for devAt) */
     get places() {

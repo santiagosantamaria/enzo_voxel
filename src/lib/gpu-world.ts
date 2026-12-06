@@ -50,6 +50,8 @@ precision highp sampler2D;
 #define M_SLAT ${K.M_SLAT}
 #define M_IRON ${K.M_IRON}
 #define M_DOOR ${K.M_DOOR}
+#define M_STREAM ${K.M_STREAM}
+#define M_RAPID ${K.M_RAPID}
 #define FAC_L1 ${Number(K.FAC_L1).toFixed(3)}
 #define F_ROOF ${K.F_ROOF}
 #define FAC_WALK ${K.FAC_WALK}
@@ -470,9 +472,9 @@ void main() {
         }
         uint topC = pal(shade ? 1 : 0, m);
         uint sideC;
-        if (m < 4) {
-          // water: foam on the surf line, sparkle in the sun close by
-          if (m == 3) {
+        if (m < 4 || m >= M_STREAM) {
+          // water, the sea's or the stream's: foam on the surf line and the stream's white water, sparkle in the sun close by
+          if (m == 3 || m == M_RAPID) {
             if (((int(noise(gx, gy)) + uTF) & 255) < 120) topC = shade ? pal(1, 2) : pal(5, 17);
           } else if (!shade && (1.0 + uQ * v) / uScale < 1.8) {
             uint n1 = noise((gx + uTW1) >> 2, gy);
