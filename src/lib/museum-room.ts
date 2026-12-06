@@ -1,9 +1,9 @@
 // Inside the museum: one gallery, seen in first person. A tall room with walls of red cloth over a dark
 // dado, a black band and a gilt cornice under a cream frieze, a coffered ceiling with a skylight in the
-// middle, and a herringbone parquet. Two gilt Louis XV benches face the side walls, and two Sèvres vases
-// stand on marble columns either side of the Last Supper.
-// The paintings (paintings.ts) hang on wires, in gilt frames, each with a little card beside it. The door
-// out is in the middle of the front wall, under a medallion with a bust.
+// middle, and a herringbone parquet. Two gilt Louis XV benches face the side walls, and two Greek red-figure
+// kraters stand on walnut stands either side of the Last Supper.
+// The paintings (paintings.ts: the real ones, downscaled) hang on wires, in gilt frames, each with a little card
+// beside it. The door out is in the middle of the front wall, under a medallion with a bust.
 //
 // It has its own renderer, a ray caster: the room is a box, so each column of the frame finds the wall its
 // ray meets, and each row above or below it the ceiling or the floor at that distance. The benches and the
@@ -12,7 +12,7 @@
 // Room units are the world's: the man is about 5.5 tall. x runs across the room, y from the back wall
 // (y = 0) to the front wall with the door (y = RD). Forward is (sin yaw, −cos yaw), as outside.
 
-import { buildPaintings } from './paintings.ts'
+import { PAINTINGS, loadWallPainting } from './paintings.ts'
 
 export const ROOM_W = 44
 export const ROOM_D = 30
@@ -32,19 +32,32 @@ const TURN = 2.1
 const WALL_LEN = [RW, RD, RW, RD]
 const WALL_LIGHT = [1, 0.86, 0.8, 0.9]
 
-// where each painting hangs: its wall, the middle of it along the wall, the height of its foot, units a pixel
+// where each painting hangs: its wall, the middle of it along the wall, the height of its foot, how wide
 const HANG = [
-  { id: 'assumption', wall: 0, u: 7, z: 2.8, k: 0.32 },
-  { id: 'supper', wall: 0, u: 22, z: 3.6, k: 0.3 },
-  { id: 'annunciation', wall: 0, u: 37, z: 3.3, k: 0.3 },
-  { id: 'adoration', wall: 1, u: 9, z: 3.2, k: 0.3 },
-  { id: 'baptism', wall: 1, u: 21, z: 3.0, k: 0.3 },
-  { id: 'pieta', wall: 2, u: 10, z: 3.4, k: 0.3 },
-  { id: 'prayer', wall: 2, u: 34, z: 3.6, k: 0.32 },
-  { id: 'madonna', wall: 3, u: 9, z: 3.0, k: 0.3 },
-  { id: 'crucifixion', wall: 3, u: 21, z: 2.8, k: 0.3 },
+  { id: 'assumption', wall: 0, u: 7, z: 2.5, w: 5.76 },
+  { id: 'supper', wall: 0, u: 22, z: 3.6, w: 13.2 },
+  { id: 'annunciation', wall: 0, u: 37, z: 3.3, w: 7.2 },
+  { id: 'adoration', wall: 1, u: 9, z: 3.2, w: 7.8 },
+  { id: 'baptism', wall: 1, u: 21, z: 3.0, w: 4.8 },
+  { id: 'pieta', wall: 2, u: 10, z: 3.4, w: 6.6 },
+  { id: 'prayer', wall: 2, u: 34, z: 3.6, w: 3.84 },
+  { id: 'madonna', wall: 3, u: 9, z: 3.0, w: 4.8 },
+  { id: 'crucifixion', wall: 3, u: 21, z: 2.8, w: 4.8 },
 ]
+// a canvas not yet come: dark, so the room never shows a blank where one is coming
+const UNHUNG = [52, 40, 30]
 const FRAME = 0.4
+// The close view of a painting (ArtworkView.jsx) opens while he stands within ART_NEAR of its wall, facing the
+// wall (ART_FACE: the cosine of how far off square), and looking at the painting: his gaze meets the wall
+// no further than ART_SLACK past its sides. Leaving takes a little more, so it does not flicker at the edge.
+const ART_NEAR = 7
+const ART_FACE = 0.6
+const ART_SLACK = 1
+const ART_KEEP = 1 // how much further it stays open, once open
+// each wall: the way out to it, as (x, y)
+const WALL_OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+/** (x, y) along wall w, as wallAt's u */
+const wallU = (w, x, y) => (w === 0 ? x : w === 1 ? y : w === 2 ? RW - x : RD - y)
 
 // the furniture, as boxes { x0, x1, y0, y1, z0 (its foot, 0 if left out), h (its top), c (side colour), top }
 const MID_X = RW / 2
@@ -185,84 +198,336 @@ function benchBoxes(cx) {
 }
 BOXES.push(...benchBoxes(BENCH_X[0]), ...benchBoxes(BENCH_X[1]))
 
-// Two porcelain vases in the manner of Sèvres, either side of the Last Supper against the back wall, so
-// they are the first thing seen coming in: a baluster in royal blue with gilt bands and a sprinkle of gilt
-// dots, a white panel of flowers in a gilt frame on the side facing the room. Each stands on a column of
-// green marble. A vase is round, so it is not a box: each pixel marches its ray through the vase's
-// profile (VASE_PROFILE, radius by height) to find where it first meets it.
+// Two Greek red-figure kraters, either side of the Last Supper against the back wall, so they are the first
+// thing seen coming in: a calyx krater on the left and a bell krater on the right. Black glaze, the figures
+// left in the orange of the clay with their folds drawn in dilute glaze, a laurel wreath under the lip and a
+// meander under the figures. Each stands on a walnut stand. A krater is round, so it is not a box: each
+// pixel marches its ray through the krater (its profile, radius by height, and its two handles) to find
+// where it first meets it.
 const VASE_X = [MID_X - 9.2, MID_X + 9.2]
 const VASE_Y = 1.3
-const PED_H = 2.4 // the column's top, where the vase stands …
-const VASE_H = 3.2 // … and the vase's height
-// height (0 at the foot, 1 at the lip) and radius: foot, stem, body, shoulder, neck, flared lip
-const VASE_PROFILE = [
-  [0, 0.34], [0.06, 0.34], [0.09, 0.2], [0.14, 0.22], [0.28, 0.48], [0.42, 0.58], [0.55, 0.52],
-  [0.68, 0.3], [0.8, 0.18], [0.9, 0.19], [0.96, 0.27], [1, 0.33],
+const PED_H = 2.1 // the stand's top, where the krater stands
+const GLAZE = [30, 26, 25]
+const CLAY = [198, 106, 60]
+const CLAY_DK = [122, 60, 34] // dilute glaze: the lines drawn inside the figures, and their hair
+const ADDED_WHITE = [228, 216, 192]
+/**
+ * Each krater: its height h; its profile from the foot (0) up to the lip (1), each point a height and a
+ * radius, both parts of h; a handle either side, a loop (its middle out from the axis and up, its radius and
+ * thickness, all parts of h) standing upright and taller than wide, or tilted up from flat by `tilt`; the bands, by height: the
+ * wreath, the figures and the meander; and the figures, each at an angle round from the front.
+ */
+const KRATERS = [
+  {
+    // the calyx krater: a stepped foot, a stem, a bowl, then walls flaring straight up to a wide lip; the
+    // handles low on the bowl, turned up
+    h: 2.5,
+    profile: [[0, 0.2], [0.065, 0.2], [0.085, 0.16], [0.12, 0.14], [0.14, 0.075], [0.24, 0.07], [0.27, 0.12],
+      [0.31, 0.2], [0.35, 0.235], [0.6, 0.285], [0.84, 0.33], [0.93, 0.39], [0.98, 0.415], [1, 0.41]],
+    handle: { out: 0.32, up: 0.43, r: 0.1, t: 0.028, tilt: null },
+    wreath: [0.86, 0.965],
+    frieze: [0.375, 0.85],
+    meander: [0.3, 0.365],
+    clayFoot: false,
+    // a youth, a woman with a staff, a woman in added white, a woman holding up a dish, a youth
+    figures: [
+      { a: -1.15, kind: 'nude', side: 1, arm: 'up' },
+      { a: -0.55, kind: 'robe', side: 1, arm: 'out' },
+      { a: 0.05, kind: 'robe', side: -1, arm: 'out', white: true },
+      { a: 0.62, kind: 'robe', side: -1, arm: 'up' },
+      { a: 1.2, kind: 'nude', side: -1, arm: 'out' },
+    ],
+  },
+  {
+    // the bell krater: a ring foot left in the clay, a short stem, a deep bowl opening like a bell; the handles
+    // high up under the wreath, lying out and turned up
+    h: 2.3,
+    profile: [[0, 0.21], [0.06, 0.21], [0.075, 0.15], [0.11, 0.12], [0.15, 0.17], [0.24, 0.29], [0.36, 0.37],
+      [0.52, 0.405], [0.72, 0.41], [0.86, 0.415], [0.95, 0.44], [1, 0.45]],
+    handle: { out: 0.47, up: 0.8, r: 0.07, t: 0.026, tilt: 0.6 },
+    wreath: [0.86, 0.95],
+    frieze: [0.33, 0.85],
+    meander: [0.265, 0.325],
+    clayFoot: true,
+    // a winged Victory and a youth on a rearing horse
+    figures: [
+      { a: -0.62, kind: 'robe', side: 1, arm: 'up', wings: true },
+      { a: 0.22, kind: 'horse', side: 1 },
+    ],
+  },
 ]
-const VASE_K = 1.2 // the profile's radii are scaled by this
-const VASE_R = 0.58 * VASE_K
-const VASE_BLUE = [26, 50, 142]
-const PORCELAIN = [238, 236, 226]
-const MARBLE = [46, 74, 60]
-const MARBLE_VEIN = [112, 146, 124]
-const LEAF = [72, 128, 70]
-// the blooms of the posy on the panel: across and up it (-1 to 1), and colour
-const POSY = [[0, 0.1, [196, 58, 74]], [-0.38, -0.12, [232, 150, 170]], [0.36, -0.1, [240, 196, 80]], [0.05, -0.42, [150, 92, 170]]]
-/** the vase's radius at height u (0 to 1) */
-function vaseR(u) {
-  const P = VASE_PROFILE
-  if (u <= 0) return P[0][1] * VASE_K
+/** the krater's radius at height u (0 to 1), from its profile */
+function profileR(K, u) {
+  const P = K.profile
+  if (u <= 0) return P[0][1] * K.h
   for (let i = 1; i < P.length; i++) {
     if (u <= P[i][0]) {
       const f = (u - P[i - 1][0]) / (P[i][0] - P[i - 1][0])
       const s = (1 - Math.cos(f * Math.PI)) / 2 // eased, so the curve has no corners
-      return (P[i - 1][1] + (P[i][1] - P[i - 1][1]) * s) * VASE_K
+      return (P[i - 1][1] + (P[i][1] - P[i - 1][1]) * s) * K.h
     }
   }
-  return P[P.length - 1][1] * VASE_K
+  return P[P.length - 1][1] * K.h
 }
-/** the vase's colour at height u and angle a round it (0 facing the room), before light */
-function vaseColour(u, a) {
-  // gilt bands: the foot, the stem, the shoulder, the neck and the lip
-  if ((u > 0.055 && u < 0.085) || (u > 0.13 && u < 0.155) || (u > 0.66 && u < 0.69) || (u > 0.88 && u < 0.91) || u > 0.97) return GILT_HI
-  if (u < 0.055) return GILT
-  // the panel of flowers in its gilt frame, on the side facing the room
-  const e = (a / 0.85) ** 2 + ((u - 0.41) / 0.17) ** 2
-  if (e < 1) {
-    if (e > 0.8) return GILT
-    // a posy: a few round blooms and leaves round them
-    const fu = (u - 0.41) / 0.17
-    const fa = a / 0.85
-    for (const [ba, bu, c] of POSY) {
-      const d = (fa - ba) ** 2 + (fu - bu) ** 2
-      if (d < 0.025) return c
-      if (d < 0.06) return LEAF
+
+// Drawing them is the dearest thing in the room, so what can be is worked out once: the radius at each
+// height and how it slopes (for the light); a bound round each handle, so only rays that pass near one look
+// for it; the light, which falls on each from where it stands; and, as each bit of it is first seen, its
+// colour, kept by height and angle round (K.tex, an index into KPAL, 0 not yet worked out).
+const LUT_N = 1024
+const TEX_U = 640 // the colours kept: heights …
+const TEX_A = 1280 // … by angles round
+const WHITE_FOLD = [176, 160, 132] // a fold on a figure in added white
+const KPAL = [GLAZE, CLAY, CLAY_DK, ADDED_WHITE, WHITE_FOLD]
+KRATERS.forEach((K, i) => {
+  const hd = K.handle
+  K.lut = new Float32Array(LUT_N + 2)
+  K.slope = new Float32Array(LUT_N + 1)
+  for (let j = 0; j <= LUT_N + 1; j++) K.lut[j] = profileR(K, Math.min(1, j / LUT_N))
+  for (let j = 0; j <= LUT_N; j++) {
+    const u = j / LUT_N
+    K.slope[j] = (profileR(K, Math.min(1, u + 0.01)) - profileR(K, Math.max(0, u - 0.01))) / 0.02 / K.h
+  }
+  K.rMax = Math.max(...K.profile.map((p) => p[1])) * K.h
+  K.hx = hd.out * K.h // each handle's middle: out from the axis …
+  K.hzc = hd.up * K.h // … and up from the foot
+  K.hR = hd.r * K.h
+  K.hT = hd.t * K.h
+  K.tc = hd.tilt === null ? 1 : Math.cos(hd.tilt)
+  K.ts = hd.tilt === null ? 0 : Math.sin(hd.tilt)
+  K.hb = (hd.r + 2 * hd.t) * K.h // how far across a handle reaches from its middle …
+  K.hz = (hd.tilt === null ? (hd.r + hd.t) / 0.72 : hd.r + 2 * hd.t) * K.h // … and up or down
+  // the light from the skylight, high over the middle of the room
+  const lx = (MID_X - VASE_X[i]) * 0.05
+  const ll = Math.hypot(lx, 0.55, 1)
+  K.L = [lx / ll, 0.55 / ll, 1 / ll]
+  K.tex = null
+})
+/** the krater's radius at height u (0 to 1) */
+function kraterR(K, u) {
+  if (u <= 0) return K.lut[0]
+  if (u >= 1) return K.lut[LUT_N]
+  const f = u * LUT_N
+  const i = f | 0
+  return K.lut[i] + (K.lut[i + 1] - K.lut[i]) * (f - i)
+}
+/** whether (x, y) at height u is inside the krater's body */
+function inBody(K, x, y, u) {
+  if (u < 0 || u > 1) return false
+  const r = kraterR(K, u)
+  return x * x + y * y <= r * r
+}
+/** how far (x, y, z) is from the core of the nearer handle, less its thickness (≤ 0 inside it); z up from the foot */
+function handleGap(K, x, y, z) {
+  const ax = Math.abs(x) - K.hx
+  const az = z - K.hzc
+  if (K.handle.tilt === null) return Math.hypot(Math.hypot(ax, az * 0.72) - K.hR, y) - K.hT
+  // a loop lying out from the side, tipped up by tilt
+  const p1 = ax * K.tc + az * K.ts
+  const pn = -ax * K.ts + az * K.tc
+  return Math.hypot(Math.hypot(p1, y) - K.hR, pn) - K.hT
+}
+/** the krater's colour at height u and angle a round it (0 facing the room), from K.tex or worked out now */
+function kraterAt(K, u, a) {
+  if (!K.tex) K.tex = new Uint8Array(TEX_U * TEX_A)
+  const iu = u <= 0 ? 0 : u >= 1 ? TEX_U - 1 : (u * TEX_U) | 0
+  const fa = (a + Math.PI) * (TEX_A / (2 * Math.PI))
+  const ia = fa <= 0 ? 0 : fa >= TEX_A ? TEX_A - 1 : fa | 0
+  const o = iu * TEX_A + ia
+  let ci = K.tex[o]
+  if (!ci) {
+    const uu = (iu + 0.5) / TEX_U
+    const aa = ((ia + 0.5) * 2 * Math.PI) / TEX_A - Math.PI
+    ci = KPAL.indexOf(kraterColour(K, uu, aa, kraterR(K, uu))) + 1 || 1
+    K.tex[o] = ci
+  }
+  return KPAL[ci - 1]
+}
+// a ray's stretches near the kraters (span sets S0 and S1), and the samples along them
+let S0 = 0
+let S1 = 0
+/** where the ray from (ox, oy) along (dx, dy) passes within r of (cx, 0): sets S0 and S1; false if it does not, or behind */
+function span(ox, oy, dx, dy, cx, r) {
+  const qx = ox - cx
+  const a2 = dx * dx + dy * dy
+  const b = qx * dx + oy * dy
+  const disc = b * b - a2 * (qx * qx + oy * oy - r * r)
+  if (disc <= 0) return false
+  const sq = Math.sqrt(disc)
+  S0 = (-b - sq) / a2
+  S1 = (-b + sq) / a2
+  return S1 > 0.1
+}
+const BODY_STEPS = 40 // fine enough not to step over the rim of the lip
+const HANDLE_STEPS = 14 // a handle is thin, but the stretch near it short
+const bodyT = new Float64Array(BODY_STEPS + 1) // each sample's depth …
+const bodyD = new Float64Array(BODY_STEPS + 1) // … and how far it is from the axis, squared
+const handleT0 = new Float64Array(2)
+const handleT1 = new Float64Array(2)
+/** how near (px, pz) is to the segment from (ax, az) to (bx, bz) */
+function segD(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax
+  const vz = bz - az
+  const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1)
+  return Math.hypot(px - ax - vx * t, pz - az - vz * t)
+}
+const inEll = (px, pz, cx, cz, rx, rz) => ((px - cx) / rx) ** 2 + ((pz - cz) / rz) ** 2 <= 1
+/**
+ * a figure in the frieze, s across from its middle and z up from its feet, H its height: a colour, or null
+ * where the black shows through
+ */
+function vaseFigure(f, s, z, H) {
+  const side = f.side
+  if (f.kind === 'horse') {
+    // the horse rearing, the youth on its back in a short tunic, his cloak flying
+    const q = (x, zz) => [side * x * H, zz * H]
+    const near = (a, b, w) => segD(s, z, ...q(...a), ...q(...b)) < w * H
+    // the rider first, so his outline shows on the horse in dilute glaze
+    if (inEll(s, z, ...q(0.07, 0.93), 0.045 * H, 0.05 * H)) return z > 0.95 * H ? CLAY_DK : CLAY
+    if (near([0.03, 0.62], [0.06, 0.86], 0.05)) return near([0.03, 0.62], [0.06, 0.86], 0.035) ? CLAY : CLAY_DK
+    if (near([0.06, 0.8], [0.22, 0.74], 0.022)) return CLAY // his arm, reaching forward
+    if (near([0.03, 0.62], [0.13, 0.42], 0.03)) return near([0.03, 0.62], [0.13, 0.42], 0.018) ? CLAY : CLAY_DK
+    if (near([0.04, 0.84], [-0.16, 0.7], 0.035)) return CLAY // the cloak
+    // the horse
+    if (inEll(s, z, ...q(0, 0.5), 0.3 * H, 0.13 * H)) return Math.abs(z - 0.42 * H) < 0.008 * H ? CLAY_DK : CLAY
+    if (near([0.22, 0.55], [0.36, 0.8], 0.06)) return CLAY // the neck
+    if (inEll(s, z, ...q(0.42, 0.81), 0.09 * H, 0.05 * H) || near([0.42, 0.8], [0.5, 0.71], 0.035)) return CLAY
+    for (const [a, b, c] of [
+      [[0.22, 0.45], [0.34, 0.31], [0.3, 0.2]], // the forelegs, raised
+      [[0.17, 0.43], [0.26, 0.28], [0.27, 0.14]],
+      [[-0.2, 0.43], [-0.22, 0.24], [-0.25, 0.04]], // the hind legs, on the ground
+      [[-0.25, 0.46], [-0.3, 0.25], [-0.34, 0.06]],
+    ]) {
+      if (near(a, b, 0.03) || near(b, c, 0.022)) return CLAY
     }
-    return PORCELAIN
+    if (near([-0.3, 0.56], [-0.42, 0.33], 0.025)) return CLAY // the tail
+    return null
   }
-  // royal blue, with gilt dots in rows
-  const i = Math.round(a * 4.5)
-  const j = Math.round(u * 26)
-  if ((i + j) % 2 === 0 && (a * 4.5 - i) ** 2 + (u * 26 - j) ** 2 < 0.05) return GILT_HI
-  return VASE_BLUE
-}
-// the columns, as boxes: a base, a shaft of marble with veins, and a capital, gilt beads between
-function pedestalBoxes(cx) {
-  const marble = (xFace, s, z) => {
-    if (z > PED_H - 0.08 || (z > 2.0 && z < 2.06) || (z > 0.3 && z < 0.36)) return put(GILT)
-    const v = Math.sin(s * 7 + z * 3 + Math.sin(z * 5 + s * 2) * 2)
-    return put(v > 0.9 ? MARBLE_VEIN : MARBLE, v < -0.6 ? 0.85 : 1)
+  const hr = H * 0.075 // the head
+  const hz = H - hr
+  if (inEll(s, z, side * hr * 0.1, hz, hr, hr)) return z > hz + hr * 0.15 || s * side < -hr * 0.3 ? CLAY_DK : CLAY
+  const sh = H * 0.78 // the shoulders
+  if (z > sh && z < hz - hr * 0.7 && Math.abs(s) < hr * 0.42) return CLAY
+  const body = f.white ? ADDED_WHITE : CLAY
+  // the arm, raised (holding up a dish) or held out
+  const shx = side * H * 0.12
+  const hand = f.arm === 'up' ? [side * H * 0.27, sh + H * 0.17] : [side * H * 0.33, sh - H * 0.1]
+  if (segD(s, z, shx, sh - H * 0.02, hand[0], hand[1]) < H * 0.032) return CLAY
+  if (f.arm === 'up' && !f.wings && inEll(s, z, hand[0], hand[1] + H * 0.03, H * 0.08, H * 0.022)) return CLAY // the dish
+  if (f.wings && inEll(s, z, -side * H * 0.2, H * 0.68, H * 0.13, H * 0.26)) {
+    // a wing behind her, its feathers in lines
+    return Math.abs(((z / (H * 0.06)) % 1) - 0.5) < 0.12 ? CLAY_DK : CLAY
   }
-  const top = (x, y) => put(MARBLE, 1.1)
-  const box = (hw, z0, h) => ({ x0: cx - hw, x1: cx + hw, y0: VASE_Y - hw, y1: VASE_Y + hw, z0, h, c: MARBLE, top: MARBLE, paint: marble, topPaint: top })
-  return [box(0.75, 0, 0.36), box(0.55, 0.36, 2.06), box(0.7, 2.06, PED_H)]
+  if (z < 0 || z > sh) return null
+  if (f.kind === 'nude') {
+    // a youth: shoulders, a waist, two legs, a cloak over one arm; the lines of his body in dilute glaze
+    const t = z / sh
+    const half = H * (t > 0.55 ? 0.08 + 0.06 * (t - 0.55) : 0.07)
+    if (t < 0.55 && Math.abs(s) < H * 0.022) return null // between the legs
+    if (Math.abs(s) > half) return null
+    if (Math.abs(z - sh * 0.56) < H * 0.008 || (t > 0.62 && Math.abs(s) < H * 0.006)) return CLAY_DK
+    return body
+  }
+  // a woman in a long chiton and a mantle: wider at the hem, folds down it in dilute glaze
+  const t = z / sh
+  const half = H * (0.15 - 0.045 * t)
+  if (Math.abs(s) > half) return null
+  const fold = Math.abs((((s / (H * 0.05)) % 1) + 1) % 1 - 0.5) < 0.1 && t < 0.86
+  if (Math.abs(z - sh * 0.62) < H * 0.012 && Math.abs(s) < half * 0.9) return CLAY_DK // the mantle's edge
+  return fold ? (f.white ? WHITE_FOLD : CLAY_DK) : body
 }
-BOXES.push(...pedestalBoxes(VASE_X[0]), ...pedestalBoxes(VASE_X[1]))
+/** the krater's colour at height u, angle a round it (0 facing the room) and radius r there, before light */
+function kraterColour(K, u, a, r) {
+  const z = u * K.h
+  const s = a * r // along the surface round from the front
+  const [w0, w1] = K.wreath
+  const [f0, f1] = K.frieze
+  const [m0, m1] = K.meander
+  if (u > 0.985) return GLAZE // the lip
+  if (u > w1 && u < w1 + 0.012) return CLAY // a line under it
+  if (u >= w0 && u <= w1) {
+    // a laurel wreath, its leaves in the clay on the black, in pairs along a stem
+    const v = (u - w0) / (w1 - w0)
+    const P = 0.2
+    const i = Math.floor(s / P)
+    const l = s / P - i - 0.5
+    if (Math.abs(v - 0.5) < 0.05) return CLAY
+    if (inEll(l, v, 0.05, 0.74 + l * 0.18, 0.42, 0.17)) return CLAY
+    const l2 = l + (l < 0 ? 0.5 : -0.5)
+    if (inEll(l2, v, 0.05, 0.26 - l2 * 0.18, 0.42, 0.17)) return CLAY
+    return GLAZE
+  }
+  if (u > w0 - 0.012 && u < w0) return CLAY
+  if (u >= m0 && u <= m1) {
+    // the meander: a key in black on the clay, a square of checks after every second one
+    const v = (u - m0) / (m1 - m0)
+    if (v < 0.1 || v > 0.9) return GLAZE
+    const cell = ((m1 - m0) * K.h * 0.8) / 5
+    const col = Math.floor(s / cell)
+    const row = Math.floor(((v - 0.1) / 0.8) * 5)
+    const unit = Math.floor(col / 6)
+    const c = ((col % 6) + 6) % 6
+    if (((unit % 3) + 3) % 3 === 2) return c === 5 || (((c >> 1) + (row >> 1)) & 1) === 1 ? CLAY : GLAZE
+    return MEANDER[row][c] === '#' ? GLAZE : CLAY
+  }
+  if (u >= f0 && u <= f1) {
+    // the figures, each at its angle, as tall as the frieze
+    const zH = (f1 - f0) * K.h
+    const H = zH * 0.88
+    const z0 = f0 * K.h + zH * 0.05
+    for (const f of K.figures) {
+      const c = vaseFigure(f, (a - f.a) * r, z - z0, H)
+      if (c) return c
+    }
+    // a ground line under them
+    return z - f0 * K.h < zH * 0.025 && Math.abs(a) < 1.7 ? CLAY : GLAZE
+  }
+  if (K.clayFoot && u < 0.06) return CLAY
+  if ((u > 0.065 && u < 0.075) || u < 0.01) return CLAY // lines round the foot
+  return GLAZE
+}
+// the meander's key, five rows a repeat of six columns
+const MEANDER = ['#####.', '#...#.', '#.#.#.', '#.#...', '#.####']
+
+// The stands: walnut, a plinth, a shaft with a sunk panel on each face, a moulding and a top a little wider
+const WOOD = [118, 76, 42]
+const WOOD_DK = [78, 48, 26]
+const WOOD_HI = [154, 104, 62]
+function standBoxes(cx) {
+  // the grain runs up the wood, wandering a little
+  const grain = (s, z, k = 1) => {
+    const v = Math.sin(s * 26 + Math.sin(z * 1.3 + s * 4) * 0.9 + Math.sin(s * 7) * 1.6)
+    return put(v > 0.9 ? WOOD_HI : v < -0.93 ? WOOD_DK : WOOD, k)
+  }
+  const shaft = (xFace, s, z) => {
+    const e = Math.abs(s - (xFace ? VASE_Y : cx))
+    // the panel's edges: in shade along the top and the far side, lit along the foot
+    if (e < 0.46 && z > 0.48 && z < 1.68) {
+      if (e > 0.41) return put(WOOD_DK)
+      if (z > 1.63) return put(WOOD_DK)
+      if (z < 0.53) return put(WOOD_HI)
+      return grain(s, z, 0.94)
+    }
+    return grain(s, z)
+  }
+  const edge = (lit) => (xFace, s, z) => (lit(z) ? put(WOOD_HI) : grain(s, z, 0.9))
+  const box = (hw, z0, h, paint) => ({
+    x0: cx - hw, x1: cx + hw, y0: VASE_Y - hw, y1: VASE_Y + hw, z0, h, c: WOOD, top: WOOD, paint,
+    topPaint: (x, y) => grain(x * 0.4 + y, x * 2, 1.04),
+  })
+  return [
+    box(0.82, 0, 0.24, edge((z) => z > 0.19)), // the plinth, its top edge catching the light
+    box(0.6, 0.24, 1.86, shaft),
+    box(0.72, 1.86, 1.98, edge((z) => z > 1.94)), // the moulding under the top
+    box(0.8, 1.98, PED_H, edge((z) => z > PED_H - 0.03)),
+  ]
+}
+BOXES.push(...standBoxes(VASE_X[0]), ...standBoxes(VASE_X[1]))
 
 // what the man walks round
 const SOLID = [
   ...BENCH_X.map((cx) => ({ x0: cx - BENCH_HW, x1: cx + BENCH_HW, y0: MID_Y - BENCH_HL, y1: MID_Y + BENCH_HL })),
-  ...VASE_X.map((cx) => ({ x0: cx - 0.75, x1: cx + 0.75, y0: VASE_Y - 0.75, y1: VASE_Y + 0.75 })),
+  ...VASE_X.map((cx) => ({ x0: cx - 0.82, x1: cx + 0.82, y0: VASE_Y - 0.82, y1: VASE_Y + 0.82 })),
 ]
 /** how much light reaches the floor at (x, y): a soft shadow under and round the seats */
 function floorShade(x, y) {
@@ -285,7 +550,6 @@ function hash(x, y) {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 
 export function createMuseumRoom() {
-  let pics = null
   let hung = []
   const me = { x: RW / 2, y: RD - 2, yaw: 0 }
   // the colour being worked out, and the light of this frame
@@ -294,16 +558,28 @@ export function createMuseumRoom() {
   let skyC = [200, 222, 240]
   let zb = new Float32Array(0)
 
+  /** hang the paintings: laid out at once from their sizes, each canvas filled in when its picture comes */
   function paint() {
-    if (pics) return
-    pics = buildPaintings()
+    if (hung.length) return
     hung = HANG.map((h) => {
-      const p = pics[h.id]
-      const w = p.w * h.k
-      const ht = p.h * h.k
-      return { ...h, p, w, ht, u0: h.u - w / 2, top: h.z + ht, arch: !!p.mask }
+      const d = PAINTINGS.find((q) => q.id === h.id)
+      const k = h.w / d.wall[0]
+      const ht = d.wall[1] * k
+      return { ...h, p: null, k, ht, u0: h.u - h.w / 2, top: h.z + ht, arch: !!d.arch }
     })
+    for (const h of hung) {
+      loadWallPainting(h.id).then((p) => {
+        if (!p) return
+        h.k = h.w / p.w
+        h.ht = p.h * h.k
+        h.top = h.z + h.ht
+        h.arch = !!p.mask
+        h.p = p
+      })
+    }
   }
+  // fetched a little after the game starts, so they are on the walls before he first walks in
+  if (typeof window !== 'undefined') window.setTimeout(paint, 2000)
 
   /** come in by the door, facing into the room */
   function enter() {
@@ -311,11 +587,37 @@ export function createMuseumRoom() {
     me.x = DOOR_U
     me.y = RD - 1.6
     me.yaw = 0
+    nearArt = null
+  }
+
+  let nearArt = null // the painting he stands before, looking at it: its id
+  /** the painting he is before and looking at, if any (keeping the one open while he is near enough still) */
+  function lookingAt() {
+    const fx = Math.sin(me.yaw)
+    const fy = -Math.cos(me.yaw)
+    let best = null
+    let bestOff = Infinity
+    for (const h of hung) {
+      const keep = h.id === nearArt ? ART_KEEP : 0
+      const [wx, wy] = WALL_OUT[h.wall]
+      const face = fx * wx + fy * wy
+      if (face < ART_FACE - keep * 0.15) continue
+      const dist = h.wall === 0 ? me.y : h.wall === 1 ? RW - me.x : h.wall === 2 ? RD - me.y : me.x
+      if (dist > ART_NEAR + keep) continue
+      // where his gaze meets the wall, and how far that is past the painting's sides
+      const t = dist / face
+      const off = Math.abs(wallU(h.wall, me.x + fx * t, me.y + fy * t) - h.u) - h.w / 2
+      if (off > ART_SLACK + keep || off >= bestOff) continue
+      best = h.id
+      bestOff = off
+    }
+    return best
   }
 
   /** walk: turn and move from -1 to 1. True when the man has walked out through the door. */
   function step(dt, turn, move, side = 0) {
     me.yaw += turn * TURN * dt
+    nearArt = hung.length ? lookingAt() : null
     if (move === 0 && side === 0) return false
     const sn = Math.sin(me.yaw)
     const cs = Math.cos(me.yaw)
@@ -435,15 +737,20 @@ export function createMuseumRoom() {
       if (u > r + 0.5 && u < r + 1.0 && z > 3.0 && z < 3.35) { set([232, 226, 210]); return }
       // the canvas
       if (u >= h.u0 && u < r && z >= h.z && z < h.top) {
-        const ix = Math.floor((u - h.u0) / h.k)
-        const iy = Math.floor((h.top - z) / h.k)
-        const o = iy * h.p.w + ix
-        if (!h.arch || h.p.mask[o]) {
-          const c = h.p.px[o]
-          R = c & 255
-          G = (c >> 8) & 255
-          B = (c >> 16) & 255
-          return
+        if (!h.p) {
+          const zc = h.top - h.w / 2
+          if (!h.arch || z <= zc || Math.hypot(u - h.u, z - zc) < h.w / 2) { set(UNHUNG); return }
+        } else {
+          const ix = Math.floor((u - h.u0) / h.k)
+          const iy = Math.floor((h.top - z) / h.k)
+          const o = iy * h.p.w + ix
+          if (!h.arch || h.p.mask[o]) {
+            const c = h.p.px[o]
+            R = c & 255
+            G = (c >> 8) & 255
+            B = (c >> 16) & 255
+            return
+          }
         }
       }
       // the frame: how far out from the canvas, round the arch where there is one
@@ -452,7 +759,7 @@ export function createMuseumRoom() {
       if (h.arch && z > zc) d = Math.max(h.u0 - u, u - r, h.z - z, Math.hypot(u - h.u, z - zc) - h.w / 2)
       if (d > 0 && d <= FRAME) {
         const t = d / FRAME
-        if (t > 0.82) set([40, 30, 20])
+        if (t > 0.82) set([150, 112, 48]) // the outer edge, a deeper gold
         else if (t < 0.15) set([70, 52, 28])
         else if (t > 0.4 && t < 0.55) set([226, 190, 104])
         else set([184, 144, 64])
@@ -582,81 +889,144 @@ export function createMuseumRoom() {
           }
         }
       }
-      // the vases: where the ray passes within VASE_R of the axis, each row marches through and finds the
-      // first point inside the profile
-      for (const vx of VASE_X) {
-        const ox = me.x - vx
+      // the kraters: the stretches of this column's ray that pass near the body or a handle are sampled once,
+      // then each row looks along them for the first point inside, and closes in on the edge
+      for (let vi = 0; vi < VASE_X.length; vi++) {
+        const K = KRATERS[vi]
+        const ox = me.x - VASE_X[vi]
         const oy = me.y - VASE_Y
-        const a2 = dx * dx + dy * dy
-        const bq = ox * dx + oy * dy
-        const disc = bq * bq - a2 * (ox * ox + oy * oy - VASE_R * VASE_R)
-        if (disc <= 0) continue
-        const sq = Math.sqrt(disc)
-        const t1 = (-bq + sq) / a2
-        if (t1 <= 0.1) continue
-        const t0 = Math.max(0.1, (-bq - sq) / a2)
-        const z0 = PED_H
-        const z1 = PED_H + VASE_H
-        const rA = Math.max(0, Math.floor(cy - ((z1 - EYE) * focal) / (z1 > EYE ? t0 : t1)))
-        const rB = Math.min(H, Math.ceil(cy - ((z0 - EYE) * focal) / (z0 > EYE ? t1 : t0)))
-        const steps = 24
-        const st = (t1 - t0) / steps
-        const fade = 1 - Math.min(0.22, t0 * 0.007)
-        for (let row = rA; row < rB; row++) {
-          const o = row * W + col
-          if (zb[o] <= t0) continue
-          const sl = (cy - row - 0.5) / focal // the height the ray gains for each unit of depth
-          const inside = (tt) => {
-            const u = (EYE + sl * tt - z0) / VASE_H
-            if (u < 0 || u > 1) return false
-            const r = vaseR(u)
+        let tA = 1e9
+        let tB = -1e9
+        const body = span(ox, oy, dx, dy, 0, K.rMax)
+        if (body) {
+          const t0 = Math.max(0.1, S0)
+          const st = (S1 - t0) / BODY_STEPS
+          for (let i = 0; i <= BODY_STEPS; i++) {
+            const tt = t0 + i * st
             const px = ox + dx * tt
             const py = oy + dy * tt
-            return px * px + py * py <= r * r
+            bodyT[i] = tt
+            bodyD[i] = px * px + py * py
           }
-          let hit = -1
-          for (let i = 0; i <= steps; i++) {
-            const tt = t0 + i * st
-            if (inside(tt)) {
+          tA = t0
+          tB = S1
+        }
+        let nh = 0
+        for (let side = -1; side <= 1; side += 2) {
+          if (!span(ox, oy, dx, dy, side * K.hx, K.hb)) continue
+          handleT0[nh] = Math.max(0.1, S0)
+          handleT1[nh] = S1
+          tA = Math.min(tA, handleT0[nh])
+          tB = Math.max(tB, S1)
+          nh++
+        }
+        if (!body && !nh) continue
+        const kh = K.h
+        const z0 = PED_H
+        const z1 = PED_H + kh
+        const rA = Math.max(0, Math.floor(cy - ((z1 - EYE) * focal) / (z1 > EYE ? tA : tB)))
+        const rB = Math.min(H, Math.ceil(cy - ((z0 - EYE) * focal) / (z0 > EYE ? tB : tA)))
+        const fade = 1 - Math.min(0.22, tA * 0.007)
+        const zE = EYE - z0 // the eye, up from the krater's foot
+        for (let row = rA; row < rB; row++) {
+          const o = row * W + col
+          const zo = zb[o]
+          if (zo <= tA) continue
+          const sl = (cy - row - 0.5) / focal // the height the ray gains for each unit of depth
+          let hit = 1e9
+          let part = 0 // 1 the body, 2 a handle
+          if (body) {
+            const tTop = sl !== 0 ? (kh - zE) / sl : -1 // where the ray crosses the top of the lip
+            for (let i = 0; i <= BODY_STEPS; i++) {
+              const tt = bodyT[i]
+              if (tt >= zo) break
+              let lo = i > 0 ? bodyT[i - 1] : tt
+              let hi
+              if (i > 0 && tTop > lo && tTop <= tt && inBody(K, ox + dx * tTop, oy + dy * tTop, 1)) {
+                // across the top between these two: down onto it, or up out through it, having just clipped the
+                // rim, too little for the samples to catch
+                if (sl < 0) { hit = tTop; part = 1; break }
+                hi = tTop
+              } else {
+                const u = (zE + sl * tt) / kh
+                if (u < 0 || u > 1) continue
+                const r = kraterR(K, u)
+                if (bodyD[i] > r * r) continue
+                hi = tt
+              }
               // close in on the edge, so the outline is smooth
-              let lo = i > 0 ? tt - st : tt
-              let hi = tt
-              for (let j = 0; j < 5 && i > 0; j++) {
-                const mid = (lo + hi) / 2
-                if (inside(mid)) hi = mid
-                else lo = mid
+              if (i > 0) {
+                for (let j = 0; j < 6; j++) {
+                  const mid = (lo + hi) / 2
+                  if (inBody(K, ox + dx * mid, oy + dy * mid, (zE + sl * mid) / kh)) hi = mid
+                  else lo = mid
+                }
               }
               hit = hi
+              part = 1
               break
             }
           }
-          if (hit < 0 || zb[o] <= hit) continue
-          const u = (EYE + sl * hit - z0) / VASE_H
+          for (let j = 0; j < nh; j++) {
+            const t0 = handleT0[j]
+            const t1 = handleT1[j]
+            if (t0 >= hit || t0 >= zo) continue
+            // only where the ray is at the handle's height somewhere along the stretch
+            const za = zE + sl * t0
+            const zz = zE + sl * t1
+            if (Math.max(za, zz) < K.hzc - K.hz || Math.min(za, zz) > K.hzc + K.hz) continue
+            const st = (t1 - t0) / HANDLE_STEPS
+            for (let i = 0; i <= HANDLE_STEPS; i++) {
+              const tt = t0 + i * st
+              if (tt >= hit || tt >= zo) break
+              if (handleGap(K, ox + dx * tt, oy + dy * tt, zE + sl * tt) > 0) continue
+              let hi = tt
+              if (i > 0) {
+                let lo = tt - st
+                for (let q = 0; q < 5; q++) {
+                  const mid = (lo + hi) / 2
+                  if (handleGap(K, ox + dx * mid, oy + dy * mid, zE + sl * mid) <= 0) hi = mid
+                  else lo = mid
+                }
+              }
+              hit = hi
+              part = 2
+              break
+            }
+          }
+          if (!part || zo <= hit) continue
+          const z = zE + sl * hit
+          const u = z / kh
           const px = ox + dx * hit
           const py = oy + dy * hit
-          const h = Math.hypot(px, py) || 1e-6
-          // the surface's normal: out from the axis, tipped by how the profile slopes
-          const slope = (vaseR(Math.min(1, u + 0.01)) - vaseR(Math.max(0, u - 0.01))) / 0.02 / VASE_H
-          let nx = px / h
-          let ny = py / h
-          let nz = -slope
-          const nl = Math.hypot(nx, ny, nz)
+          let nx, ny, nz
+          if (part === 1) {
+            // the surface's normal: out from the axis, tipped by how the profile slopes
+            const h = Math.hypot(px, py) || 1e-6
+            nx = px / h
+            ny = py / h
+            nz = -K.slope[u <= 0 ? 0 : u >= 1 ? LUT_N : (u * LUT_N + 0.5) | 0]
+          } else {
+            const e = 0.01
+            nx = handleGap(K, px + e, py, z) - handleGap(K, px - e, py, z)
+            ny = handleGap(K, px, py + e, z) - handleGap(K, px, py - e, z)
+            nz = handleGap(K, px, py, z + e) - handleGap(K, px, py, z - e)
+          }
+          const nl = Math.hypot(nx, ny, nz) || 1
           nx /= nl; ny /= nl; nz /= nl
-          // light from the skylight, high over the middle of the room; a glint where it reflects to the eye
-          const lx = (MID_X - vx) * 0.05
-          const ly = 0.55
-          const lz = 1
-          const ll = Math.hypot(lx, ly, lz)
-          const diff = Math.max(0, (nx * lx + ny * ly + nz * lz) / ll)
-          let hx = lx / ll - dx
-          let hy = ly / ll - dy
-          let hz = lz / ll - sl
+          // light from the skylight; the glaze shines where it reflects to the eye
+          const lx = K.L[0]
+          const ly = K.L[1]
+          const lz = K.L[2]
+          const diff = Math.max(0, nx * lx + ny * ly + nz * lz)
+          const hx = lx - dx
+          const hy = ly - dy
+          const hz = lz - sl
           const hl = Math.hypot(hx, hy, hz)
-          const spec = Math.max(0, (nx * hx + ny * hy + nz * hz) / hl) ** 24
-          const c = vaseColour(u, Math.atan2(px, py))
-          const gold = c === GILT || c === GILT_HI
+          const spec = Math.max(0, (nx * hx + ny * hy + nz * hz) / hl) ** 30
+          const c = part === 1 ? kraterAt(K, u, Math.atan2(px, py)) : GLAZE
           const k = (0.42 + 0.68 * diff) * fade
-          const g = spec * (gold ? 170 : 120)
+          const g = spec * (c === GLAZE ? 150 : 70)
           zb[o] = hit
           fb[o] = (255 << 24 | (clamp((c[2] * k + g) * lb, 0, 255) << 16) | (clamp((c[1] * k + g) * lg, 0, 255) << 8) | clamp((c[0] * k + g) * lr, 0, 255)) >>> 0
         }
@@ -664,5 +1034,12 @@ export function createMuseumRoom() {
     }
   }
 
-  return { enter, step, render, me }
+  return {
+    enter,
+    step,
+    render,
+    me,
+    /** the id of the painting he stands before, looking at it (paintings.ts), or null */
+    get nearArt() { return nearArt },
+  }
 }

@@ -3,8 +3,16 @@ import { createScene, DEFAULT_PARAMS } from './lib/scene.ts'
 import { createFlameLayer } from './lib/flame-layer.ts'
 import { createGpuWorld } from './lib/gpu-world.ts'
 import FaustBook from './FaustBook.jsx'
+import ArtworkView from './ArtworkView.jsx'
+import { PAINTINGS, loadDetail } from './lib/paintings.ts'
 
 const KEYS = Object.keys(DEFAULT_PARAMS)
+
+// the museum's paintings, for the close view in front of each (ArtworkView.jsx): each picture is fetched only
+// when it is first looked at
+const ARTWORKS = Object.fromEntries(
+  PAINTINGS.map((d) => [d.id, { key: d.id, title: d.title, after: d.after || '', picture: () => loadDetail(d.id) }]),
+)
 
 // Bombing from the plane is switched off: no key, no button, no hint. The scene still has all of it
 // (setBomb, dropBomb, the blasts and the wrecked houses); setting this true brings it back.
@@ -71,6 +79,8 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const [indoors, setIndoors] = useState(null) // inside the museum or the church: 'museum', 'church' or null
   const [atBook, setAtBook] = useState(false) // in the library, standing at the book stand
   const atBookRef = useRef(false)
+  const [atArt, setAtArt] = useState(null) // in the museum, before a painting and looking at it: its id
+  const atArtRef = useRef(null)
   const [devView, setDevView] = useState(false) // the developer view's free camera
   const [devClouds, setDevClouds] = useState(false) // … and whether it shows the clouds (C)
   const indoorsRef = useRef(null)
@@ -234,6 +244,10 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       if (scene.atBook !== atBookRef.current) {
         atBookRef.current = scene.atBook
         setAtBook(scene.atBook)
+      }
+      if (scene.atArt !== atArtRef.current) {
+        atArtRef.current = scene.atArt
+        setAtArt(scene.atArt)
       }
       if (sailCueRef.current && (scene.sailing || !scene.aboard)) {
         sailCueRef.current = false
@@ -682,6 +696,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
         />
       </div>
       <FaustBook reading={atBook} />
+      <ArtworkView art={atArt ? ARTWORKS[atArt] || null : null} />
       <p
         ref={cursorRef}
         className="pointer-events-none absolute z-10 rounded-[3px] bg-[#0b1a33]/55 px-2.5 py-1.5 font-mono text-[13px] tabular-nums tracking-[0.08em] text-white/90"
@@ -690,7 +705,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       {showHint && !quietInside && (
         <div
           className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-opacity duration-700 ${!devView && (buttons || hint.mode === 'cockpit' || (onFoot && (footView === 'first' || indoors))) ? 'top-4' : 'bottom-4'}`}
-          style={{ opacity: onFoot || devView || hint.on ? 1 : 0 }}
+          style={{ opacity: atArt ? 0 : onFoot || devView || hint.on ? 1 : 0 }}
         >
           <p
             className={`rounded-[3px] bg-[#0b1a33]/55 px-2.5 py-1.5 text-center font-mono uppercase tracking-[0.14em] text-white/90 ${buttons ? 'text-[12px] leading-[1.4]' : 'text-[11px] leading-none'}`}

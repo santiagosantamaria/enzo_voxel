@@ -10750,6 +10750,15 @@ export function createScene(initial) {
       walker.z = walkFloor(walker.x, walker.y)
       return true
     },
+    /** debugging: the man on foot inside 'museum', 'church' or 'library' (the developer view off) */
+    goIndoors(name) {
+      if (!onFoot && !toggleFoot()) return false
+      if (devOn) toggleDev()
+      if (name === 'church') enterChurch()
+      else if (name === 'library') enterLibrary()
+      else enterMuseum()
+      return true
+    },
     /** debugging: what is at map cell (x, y): its height (trees and roofs included), the ground's, its material, what it is part of */
     cellAt(x, y) {
       const o = ((y & NM) << NSHIFT) | (x & NM)
@@ -10814,6 +10823,8 @@ export function createScene(initial) {
     },
     /** in the library, standing at the book stand: the book on it is open to read */
     get atBook() { return onFoot && indoors && !devOn && roomNow === libraryRoom && libraryRoom.nearBook },
+    /** in the museum, standing before a painting and looking at it: its id (paintings.ts), or null */
+    get atArt() { return onFoot && indoors && !devOn && roomNow === room ? room.nearArt : null },
     get aboard() { return aboard >= 0 },
     get footView() { return footView === 1 ? 'first' : 'above' },
     /** the boat you are in is under way */

@@ -21,7 +21,7 @@
 // altar), y from the back of the apse (0) to the door wall (L), z up from the floor. Forward is
 // (sin yaw, −cos yaw), as outside: yaw 0 looks up the nave to the altar.
 
-import { buildPaintings } from './paintings.ts'
+import { buildPaintings } from './church-paintings.ts'
 
 const L = 96 // the door wall
 const NW = 12 // the nave's half width; its vault, a half circle of this radius, …
