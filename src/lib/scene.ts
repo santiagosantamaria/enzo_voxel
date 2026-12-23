@@ -20,6 +20,7 @@ import { createMuseumRoom } from './museum-room.ts'
 import { createChurchRoom } from './church-room.ts'
 import { createLibraryRoom } from './library-room.ts'
 import { createCryptRoom } from './crypt-room.ts'
+import { createVillaRoom } from './villa-room.ts'
 
 const worldLog = log.child('world')
 const footLog = log.child('foot')
@@ -560,6 +561,8 @@ const YACHT_COL = [
   [214, 188, 142], [166, 142, 106],
   // the man's red wool scarf, up in the mountains
   [204, 38, 44],
+  // the loggia villa: its fresh apricot paint, the leaves of its creeper in two greens, the creeper's flowers
+  [238, 196, 138], [66, 116, 56], [44, 86, 48], [214, 196, 246],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -609,8 +612,12 @@ const YM_BLOSSOM = 63
 const YM_ASHLAR = 64
 const YM_ASHLAR_J = 65
 const YM_SCARF = 66
-const YM_GLASS = 67
-const YM_LAMP = 68
+const YM_PAINT = 67
+const YM_CREEPER = 68
+const YM_CREEPER2 = 69
+const YM_BINDWEED = 70
+const YM_GLASS = 71
+const YM_LAMP = 72
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -2424,6 +2431,150 @@ function libraryAt(a, f, z, g = 0.125) {
   return m
 }
 
+// ── The loggia villa: on the slope above the lake, after the garden houses of Lazio. Two storeys, freshly
+// painted, with cream stone at the plinth, the string course, the windows and the eaves. In the middle of the
+// front, towards the water, three open arches below and three on columns above, with a balustrade; behind
+// them the door, and over it the salon's windows in a painted wall. Hooded windows either side, iron grilles
+// on the lower ones, a low hipped roof of terracotta with two chimneys. A bindweed in flower climbs one
+// corner and runs along the string course, and covers part of one side and of the back. villaAt(a, f, z) as
+// chapelAt: across, forward (the loggia is at +f), up. Inside is the salon (villa-room.ts).
+const VI_W = 9.5 // the walls' faces: across …
+const VI_F = 7 // … and in front and behind
+const VI_STRING = 5 // the string course between the floors
+const VI_EAVE = 10.2 // the cornice, from here …
+const VI_ROOF = 10.85 // … to the foot of the roof
+const VI_TOP = 14.4
+const VI_LOG = 4.1 // the loggia: half its width …
+const VI_DEEP = 2.7 // … and how deep it is
+/** the creeper on a face (0 the front, 1 the back, 2 the right, 3 the left) at u along it: how far it stands out, or 0 */
+function viCreeper(kind, u, z) {
+  const wob = 0.9 * Math.sin(u * 2.3 + kind) + 0.6 * Math.sin(u * 5.9 + kind * 2) + 0.35 * Math.sin(u * 11.3)
+  const hill = (c, w, h) => h * Math.exp(-(((u - c) / w) ** 2)) + wob * Math.min(1, h * Math.exp(-(((u - c) / (w * 1.3)) ** 2)))
+  let on = false
+  if (kind === 0) {
+    // up the left corner to the eaves, along the string course and over the loggia's balustrade; a low one on the right
+    on = z < hill(-9, 2.1, 10) || z < hill(8.4, 1.3, 4.6)
+      || (u < 1.4 && Math.abs(z - 5.35 - 0.3 * Math.sin(u * 1.3)) < 0.55 * (1 - (u + 9) / 12) + 0.16 * Math.sin(u * 4.7) + 0.16)
+  } else if (kind === 1) on = z < hill(4.5, 2.4, 8.5)
+  else if (kind === 2) on = z < hill(-2.1, 2.3, 9.4) || z < hill(6.4, 1.2, 4)
+  else on = z < hill(6.6, 3, 9.8)
+  if (!on) return 0
+  const lump = Math.sin(u * 4.6 + z * 2.7 + kind) + Math.sin(z * 5.3 - u * 2.1)
+  if (lump < -1.25) return 0 // the wall shows through here and there
+  return 0.16 + 0.09 * (lump + 1.25)
+}
+/** a leaf or a flower of it, clustered */
+function viLeaf(kind, u, z) {
+  const h = Math.sin(Math.floor(u * 4) * 127.1 + Math.floor(z * 4) * 311.7 + kind * 74.7) * 43758.5453
+  const r = h - Math.floor(h)
+  return r > 0.86 ? YM_BINDWEED : r > 0.42 ? YM_CREEPER : YM_CREEPER2
+}
+/** a window, w across from its middle, z0 to z1, under a hood: a material, 0 where it is open, −1 the plain wall */
+function viWindow(w, dp, z, z0, z1, grille) {
+  const W = Math.abs(w)
+  if (z > z1 + 0.22 && z < z1 + 0.5) return W < 1.08 ? (dp < -0.32 ? 0 : YM_TRAV) : -1
+  if (z > z0 - 0.38 && z < z0 - 0.14) return W < 0.98 ? (dp < -0.24 ? 0 : YM_TRAV) : -1
+  if (z < z0 - 0.14 || z > z1 + 0.22 || W > 0.84) return -1
+  if (W > 0.6 || z < z0 || z > z1) return dp < -0.08 ? 0 : YM_CREAM
+  if (grille && dp > 0 && dp < 0.13 && (Math.abs(w - Math.round(w / 0.4) * 0.4) < 0.06 || Math.abs(z - Math.round(z / 0.5) * 0.5) < 0.06)) return YM_IRON
+  if (dp < 0.26) return 0
+  return W < 0.06 || Math.abs(z - (z0 + (z1 - z0) * 0.62)) < 0.06 ? YM_CREAM : YM_WINDOW
+}
+/** the loggia, a across, dp in from the front: as viWindow, −1 where it is the plain wall */
+function viLoggia(a, dp, z, g) {
+  const A = Math.abs(a)
+  const up = z > VI_STRING
+  const w = a - Math.round(a / 2.6) * 2.6
+  if (dp < 0.45) {
+    // the screen of arches: on piers below, on round columns above, with a balustrade between them
+    const k = libArch(w, up ? 1.06 : 0.96, z, up ? VI_STRING + 0.35 : 0.4, up ? 7.95 : 3.0)
+    if (k === 1) {
+      if (!up || z > 6.4 || dp < 0.1 || dp > 0.36) return 0
+      return z > 6.2 || z < 5.55 ? YM_TRAV : libBaluster(a, dp, 0.1, g)
+    }
+    if (up && z > 6.4 && z < 7.95 && A < 3.75) {
+      const r = Math.hypot(1.3 - Math.abs(w), dp - 0.22)
+      return r < (z > 7.68 ? 0.32 : 0.2) || g >= 0.25 ? YM_TRAV : 0
+    }
+    if (!up && z > 2.78 && z < 3 && Math.abs(w) < 1.3) return dp < -0.08 ? 0 : YM_TRAV
+    return k ? (dp < -0.07 ? 0 : YM_CREAM) : -1
+  }
+  if (z < 0.4 || (z > 4.5 && z < 5.35) || z > 9.45) return z > 5 && z < 5.35 ? YM_TRAV : YM_CREAM
+  if (dp < VI_DEEP) return 0
+  // the wall behind: the door between two windows below; above, a tall window in each bay, in a painted wall
+  const q = dp - VI_DEEP
+  const W = Math.abs(w)
+  if (!up) {
+    if (A < 1.0 && z < 3.7) return W < 0.78 && z < 3.45 ? (q < 0.2 ? 0 : z > 2.85 ? YM_WINDOW : YM_WOOD) : YM_TRAV
+    if (A > 1.3 && W < 0.6 && z > 1.3 && z < 3.3) return q < 0.2 ? 0 : YM_WINDOW
+    return YM_CREAM
+  }
+  if (W < 0.66 && z < 8.3) return W < 0.5 && z < 8.1 ? (q < 0.15 ? 0 : YM_WINDOW) : YM_CREAM
+  return z > 8.7 && z < 8.95 ? YM_BANNER : W > 1.02 ? YM_RELIEF : YM_OCHRE
+}
+/** a face of the walls: kind as viCreeper; u along it, dp in from it */
+function viFace(kind, u, dp, z, g) {
+  let k = -1
+  if (z < 0.4) k = dp < -0.14 ? 0 : YM_TRAV
+  else if (z >= VI_EAVE) {
+    const out = z < VI_EAVE + 0.2 ? 0.14 : z < VI_EAVE + 0.4 ? 0.34 : 0.55
+    k = dp < -out ? 0 : z < VI_EAVE + 0.4 && z >= VI_EAVE + 0.2 && Math.abs(u - Math.round(u / 0.7) * 0.7) < 0.12 ? YM_TRAV : YM_CREAM
+  } else if (z >= VI_STRING && z < VI_STRING + 0.35) k = dp < -0.16 ? 0 : YM_TRAV
+  else if (kind === 0 && Math.abs(u) < VI_LOG) k = viLoggia(u, dp, z, g)
+  else {
+    const up = z > VI_STRING
+    const U = Math.abs(u)
+    const w = kind === 0 ? U - 6.7 : kind === 1 ? U - (U > 4.4 ? 6.7 : 2.25) : u - clamp(Math.round(u / 4.3), -1, 1) * 4.3
+    k = viWindow(w, dp, z, up ? 6.65 : 1.6, up ? 8.75 : 3.7, !up)
+    // stone at the corners, long and short by turns
+    const end = (kind < 2 ? VI_W : VI_F) - U
+    if (k < 0 && end < (Math.floor(z / 0.62) & 1 ? 0.95 : 0.6)) k = dp < -0.06 ? 0 : YM_TRAV
+  }
+  // the creeper, over the wall and its stonework but not over an open arch or a pane
+  const front = kind === 0 && Math.abs(u) < VI_LOG
+  const pane = k === 0 && dp > -0.05
+  if (z < VI_EAVE + 0.3 && dp < 0.3 && !pane && !(front && z < 4.9)) {
+    const out = viCreeper(kind, u, z)
+    if (out > 0 && dp > -out - (k > 0 || k === 0 ? 0.08 : 0)) return k === YM_WINDOW || k === YM_IRON ? k : viLeaf(kind, u, z)
+  }
+  if (k >= 0) return k
+  return dp < 0 ? 0 : YM_PAINT
+}
+function villaAt(a, f, z, g = 0.125) {
+  const A = Math.abs(a)
+  const F = Math.abs(f)
+  if (z > VI_TOP || A > VI_W + 0.7 || F > VI_F + 0.9) return 0
+  if (z >= VI_ROOF) {
+    for (const [ca, cf, top] of [[4.6, -1.6, 14.1], [-5.6, 1.4, 13.6]]) {
+      const d = Math.max(Math.abs(a - ca) - 0.5, Math.abs(f - cf) - 0.4)
+      if (d < 0.14 && z < top && (d < 0 || z > top - 0.5) && z < top - 0.12) return z > top - 0.5 ? YM_TRAV : z > top - 0.75 ? YM_BRICK : YM_PAINT
+    }
+    const ea = VI_W + 0.6 - A
+    const ef = VI_F + 0.6 - F
+    const s = Math.min(ea, ef)
+    if (s < 0 || z >= VI_ROOF + 0.36 * s) return 0
+    if (Math.abs(ea - ef) < 0.16 || ef > VI_F + 0.45) return YM_TILE2
+    return tileAt(ef < ea ? a : f)
+  }
+  // a step before the loggia
+  if (f > VI_F && z < 0.2) return A < VI_LOG + 0.4 ? YM_TRAV : 0
+  const ds = [VI_F - f, f + VI_F, VI_W - a, VI_W + a]
+  let best = 9
+  let m = YM_PAINT
+  if (A < VI_LOG && ds[0] > 0.5) {
+    const k = z >= 0.4 && z < VI_EAVE && ds[0] < VI_DEEP + 0.5 ? viLoggia(a, ds[0], z, g) : YM_PAINT
+    if (ds[1] > 0.5) return k < 0 ? YM_PAINT : k
+  }
+  for (let i = 0; i < 4; i++) {
+    const d = ds[i]
+    if (d > 0.5) continue
+    const k = viFace(i, i < 2 ? a : f, d, z, g)
+    if (!k) return 0
+    if (d < best) { best = d; m = k }
+  }
+  return m
+}
+
 // ── The lighthouse: on a headland of the church's island, after a nineteenth-century design for a harbour
 // light. A quay of rusticated granite, an iron railing with gilt knobs round its top and a stair up the
 // front, where a bronze figure with a spear stands on a pedestal before the door. On the quay a classical
@@ -2799,6 +2950,7 @@ const MONUMENTS = {
   museum: { at: museumAt, side: 14.5, back: 7.5, fore: 9.1, top: MU_TOP, reach: 17, mid: 6, models: [], build: null },
   church: { at: churchAt, side: 8.3, back: 16, fore: 15.8, top: CU_TOP, reach: 28, mid: 12, models: [], build: null },
   library: { at: libraryAt, side: LB_W + 0.65, back: LB_BACK + 0.6, fore: LB_DOOR_F + 0.2, top: LB_TOP, reach: 20, mid: 7, models: [], build: null },
+  villa: { at: villaAt, side: VI_W + 0.7, back: VI_F + 0.7, fore: VI_F + 0.95, top: VI_TOP, reach: 20, mid: 7, models: [], build: null },
   lighthouse: { at: lighthouseAt, side: LH_QA + 0.2, back: -LH_QB + 0.2, fore: LH_QF + 0.2, top: LH_TOP, reach: 30, mid: 16, models: [], build: null },
   fountain: { at: fountainAt, side: FO_BALL + 0.9, back: -FO_HOOPS[0] + 0.3, fore: FO_BALL + 0.9, top: FO_TOP, reach: 16, mid: 3, models: [], build: null },
 }
@@ -3099,7 +3251,7 @@ export function createScene(initial) {
     for (let k = 0; k < NYM; k++) {
       const pale = k === YM_SAIL || k === 12 || k === 7 || k === YM_HULL
       // the chapel, the temple, the museum, the church, the library and the fountain take the light as the ground does, a little less, so they stand out from it
-      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J
+      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_BINDWEED)
       let c = stone ? gradeT(YACHT_COL[k], 0.8, 0.85) : gradeT(YACHT_COL[k], 0.42, pale ? 0.22 : 0.32)
       // the fountains are lit from under the water at night
       if (k === YM_SPRAY) c = toward(c, [196, 232, 255], lampK * 0.8)
@@ -3191,6 +3343,7 @@ export function createScene(initial) {
   let church = null
   let lighthouse = null
   let library = null
+  let villa = null
   let lakeFountain = null
   const monumentTop = new Map()
   let gardenN = 0
@@ -3338,6 +3491,7 @@ export function createScene(initial) {
     placeLighthouse()
     placeFountain()
     placeLibrary()
+    placeVilla()
     placeStream()
     placeLamps()
     placeBoats(rnd)
@@ -3362,6 +3516,7 @@ export function createScene(initial) {
       museum: museum ? [museum.x | 0, museum.y | 0] : null,
       church: church ? [church.x | 0, church.y | 0] : null,
       library: library ? [library.x | 0, library.y | 0] : null,
+      villa: villa ? [villa.x | 0, villa.y | 0] : null,
       lighthouse: lighthouse ? [lighthouse.x | 0, lighthouse.y | 0] : null,
       fountain: lakeFountain ? [lakeFountain.x | 0, lakeFountain.y | 0] : null,
       props: props.length,
@@ -5656,6 +5811,158 @@ export function createScene(initial) {
     return { base }
   }
 
+  // The loggia villa: on the slope pointed at in the developer view, its loggia to the lake. The hill is cut
+  // back behind it and made up in front into a level terrace, and eased into the slope all round. Before the
+  // loggia a paved strip, then a parterre: two crossing gravel walks round a fountain with a stone figure
+  // either side, and in each corner a many-sided compartment of box, one hedge inside another; along the far
+  // edge a balustrade with urns over the lake. A few cypresses down the sides; no path leads to it, the
+  // hill's grass runs up to its hedges.
+  const VI_AT = [915, 130]
+  const VI_A = 14 // the grounds run this far across …
+  const VI_B = -11 // … from here behind …
+  const VI_E = 27 // … to the balustrade
+  const VI_FC = 18 // the middle of the parterre
+  const VI_EASE = 16 // how far round the hill is eased
+  function placeVilla() {
+    villa = null
+    let site = villaSite(VI_AT[0], VI_AT[1])
+    for (let r = 8; r <= 480 && !site; r += 8) {
+      const n = Math.ceil((Math.PI * 2 * r) / 12)
+      for (let i = 0; i < n && !site; i++) {
+        const th = (i / n) * Math.PI * 2
+        site = villaSite(Math.round(VI_AT[0] + r * Math.cos(th)) & NM, Math.round(VI_AT[1] + r * Math.sin(th)) & NM)
+      }
+    }
+    if (!site) {
+      worldLog.warn('no room for the villa')
+      return
+    }
+    const { cx, cy, yaw, base } = site
+    const cell = turned(cx, cy, yaw)
+    const M = MONUMENTS.villa
+    // ease the hill: no higher than a slope up from the terrace, no lower than one down from it
+    for (let f = VI_B - VI_EASE; f <= VI_E + VI_EASE; f++) {
+      for (let a = -VI_A - VI_EASE; a <= VI_A + VI_EASE; a++) {
+        const da = Math.max(0, Math.abs(a) - VI_A)
+        const df = f < VI_B ? VI_B - f : Math.max(0, f - VI_E)
+        const d = Math.hypot(da, df)
+        if (d === 0 || d > VI_EASE) continue
+        const o = cell(a, f)
+        if (matMap[o] < 6 || houseMap[o] || parkMap[o]) continue
+        const e = Math.max(0, d - 1 + 1.3 * Math.sin(Math.atan2(f - 8, a) * 5 + 1))
+        const was = floorMap[o]
+        const now = clamp(was, base - 2 - 2 * Math.floor(e / 3), base + 2 * Math.floor(e / 3))
+        // the far edge of the easing fades into the hill as it was
+        const to = d > VI_EASE - 4 ? was + Math.round(((now - was) * (VI_EASE - d)) / 8) * 2 : now
+        floorMap[o] = Math.max(1, to)
+        heightMap[o] += floorMap[o] - was
+        if (floorMap[o] < was && isPeak(matMap[o])) matMap[o] = hash8(o) < 40 ? 7 : 6 // the bare rock, cut away, grows over
+      }
+    }
+    const isVillaCell = footprint(villaAt, -10, 10, -8, 8)
+    const c = Math.round(Math.cos(yaw))
+    const s = Math.round(Math.sin(yaw))
+    const at = (a, f) => [cx + 0.5 + a * c + f * s, cy + 0.5 + a * s - f * c]
+    const gravel = (a, f) => ((a + f) & 1 ? 4 : 5)
+    for (let f = VI_B; f <= VI_E; f++) {
+      for (let a = -VI_A; a <= VI_A; a++) {
+        const o = cell(a, f)
+        if (isVillaCell(a, f)) { monumentCell(o, base, M, a, f); continue }
+        const A = Math.abs(a)
+        const F = Math.abs(f - VI_FC)
+        const r = Math.hypot(a, f - VI_FC)
+        let m = M_LAWN
+        let h = base
+        if (f === VI_E) {
+          const post = A % 7 === 0
+          m = post ? M_PLINTH : 35
+          h = base + (post ? 2 : 1)
+          if (post && A > 0) {
+            const [x, y] = at(a, f)
+            props.push({ kind: P_URN, x, y, z: h, yaw, alive: true })
+          }
+        } else if (A === VI_A) {
+          // a hedge down the sides, open beside the paved strip
+          if (f > 10) { m = M_HEDGE; h = base + 2 }
+          else m = 6
+        } else if (f > 7 && f <= 9) m = M_PAVE[(a + f) & 1]
+        else if (f > 9) {
+          if (r < 0.6) { m = M_PLINTH; h = base + 2 }
+          else if (r <= 2.3) m = M_POOL
+          else if (r <= 3.3) { m = M_STONE; h = base + 1 }
+          else if (r < 5 || A <= 1 || F <= 0.5 || f === VI_E - 1 || f === 10 || A === VI_A - 1) m = gravel(a, f)
+          else {
+            // a compartment of box: how far in from its many-sided edge
+            const d = Math.min(A - 1.5, VI_A - 1.5 - A, F - 0.5, 7.5 - F, (A + F - 6.4) * 0.72, (18.4 - A - F) * 0.72)
+            if (d >= 0 && (d < 1.05 || d >= 2.6)) { m = M_HEDGE; h = base + 1 }
+            else if (d >= 1.05) m = hash8(o) > 214 ? M_FLOWERS[2] : M_LAWN
+            else m = gravel(a, f)
+          }
+        } else {
+          // the hill's grass beside the house and behind it
+          const hs = hash8(o)
+          m = hs < 22 ? 7 : hs > 240 ? 8 : 6
+        }
+        matMap[o] = m
+        heightMap[o] = h
+        floorMap[o] = m === M_HEDGE ? base : h // the hedges are walked through
+        parkMap[o] = 3
+      }
+    }
+    fountains.push({ x: at(0, VI_FC)[0], y: at(0, VI_FC)[1], z: base + 2, alive: true })
+    // a stone figure either side, at the ends of the cross walk, looking at the fountain
+    for (const sg of [-1, 1]) {
+      const o = cell(sg * 12, VI_FC)
+      matMap[o] = M_PLINTH
+      heightMap[o] = floorMap[o] = base + 1
+      const [x, y] = at(sg * 12, VI_FC)
+      props.push({ kind: sg < 0 ? 0 : 1, x, y, z: base + 1, yaw: Math.atan2(-sg * c, sg * s), alive: true })
+      const [lx, ly] = at(sg * 5.5, 10)
+      props.push({ kind: P_LAMP, x: lx, y: ly, z: base, yaw, alive: true })
+      for (const f of [-8, -3, 2]) {
+        const q = cell(sg * 13, f)
+        matMap[q] = 34
+        heightMap[q] = base + 11
+      }
+    }
+    clearRound(cell, -VI_A, VI_A, VI_B, VI_E, 8)
+    villa = { x: cx + 0.5, y: cy + 0.5, z: base, yaw }
+    monumentModel(M, 0)
+    monumentModel(M, 1)
+    worldLog.info('villa', { at: [cx, cy], base })
+  }
+  /** the villa's ground at (cx, cy): the way the nearest water lies, and the terrace's floor; null if it will not do */
+  function villaSite(cx, cy) {
+    let near = 121
+    let yaw = 0
+    for (let k = 0; k < 4; k++) {
+      const s = k === 0 ? -1 : k === 1 ? 1 : 0
+      const c = k === 2 ? 1 : k === 3 ? -1 : 0
+      for (let d = 30; d < near; d += 3) {
+        if (matAt(cx + s * d, cy - c * d) >= 4) continue
+        near = d
+        yaw = Math.atan2(s, c)
+        break
+      }
+    }
+    if (near > 120) return null
+    const cell = turned(cx, cy, yaw)
+    const base = floorMap[cell(0, 8)]
+    if (base < 3) return null
+    for (const m of [chapel, temple, museum, church, library, lighthouse, lakeFountain]) {
+      if (m && wrapDelta(m.x, cx) ** 2 + wrapDelta(m.y, cy) ** 2 < 58 * 58) return null
+    }
+    for (let f = VI_B; f <= VI_E; f++) {
+      for (let a = -VI_A; a <= VI_A; a++) {
+        const o = cell(a, f)
+        const m = matMap[o]
+        if (m < 6 || parkMap[o] || houseMap[o] || isBuilt(m) || isPeak(m) || m === 25 || m === 26) return null
+        if (Math.abs(floorMap[o] - base) > 11) return null
+      }
+    }
+    return { cx, cy, yaw, base }
+  }
+
   // The lakeside fountain (fountainAt): one on the map, in a public garden of its own on a shore well away
   // from the church, near villas and the start. A box hedge round three sides of a clipped lawn, open to the
   // lake on the fourth, where a low stone parapet runs along the water with a gravel walk inside it; the
@@ -6117,6 +6424,7 @@ export function createScene(initial) {
   const churchRoom = createChurchRoom()
   const libraryRoom = createLibraryRoom()
   const cryptRoom = createCryptRoom() // under the chapel
+  const villaRoom = createVillaRoom() // the salon of the loggia villa
   let roomNow = room // the one he is in, while indoors
   let indoors = false
   let onFoot = false
@@ -7164,6 +7472,7 @@ export function createScene(initial) {
         if (roomNow === churchRoom) leaveChurch()
         else if (roomNow === libraryRoom) leaveLibrary()
         else if (roomNow === cryptRoom) leaveChapel()
+        else if (roomNow === villaRoom) leaveVilla()
         else leaveMuseum()
       }
       return
@@ -7231,6 +7540,10 @@ export function createScene(initial) {
       }
       if (atChapelDoor(nx, ny)) {
         enterChapel()
+        return
+      }
+      if (atVillaDoor(nx, ny)) {
+        enterVilla()
         return
       }
       if (canStep(walker.x, walker.y, nx, ny)) {
@@ -7379,6 +7692,39 @@ export function createScene(initial) {
     walker.yaw = chapel.yaw
     walker.z = walkFloor(walker.x, walker.y)
     footLog.info('out of the chapel')
+  }
+
+  /** a step to (x, y) goes in under the arches of the loggia villa */
+  function atVillaDoor(x, y) {
+    if (!villa) return false
+    const c = Math.round(Math.cos(villa.yaw))
+    const s = Math.round(Math.sin(villa.yaw))
+    const dx = wrapDelta(x, villa.x)
+    const dy = wrapDelta(y, villa.y)
+    const f = dx * s - dy * c
+    return Math.abs(dx * c + dy * s) <= VI_LOG && f > VI_F - 2 && f < VI_F + 1.6 // the step takes up the row before the arches
+  }
+  /** in under the arches and up the stairs: at the door of the salon, the lake before him */
+  function enterVilla() {
+    indoors = true
+    roomNow = villaRoom
+    benchEnd()
+    villaRoom.enter()
+    footLog.info('into the villa')
+  }
+  /** out again: on the paved strip before the loggia, facing the garden */
+  function leaveVilla() {
+    indoors = false
+    roomNow = room
+    if (!villa) return
+    const c = Math.round(Math.cos(villa.yaw))
+    const s = Math.round(Math.sin(villa.yaw))
+    const f = VI_F + 2.5
+    walker.x = wrapPos(villa.x + f * s)
+    walker.y = wrapPos(villa.y - f * c)
+    walker.yaw = villa.yaw
+    walker.z = walkFloor(walker.x, walker.y)
+    footLog.info('out of the villa')
   }
 
   // How far the water runs from (x, y) along a heading, checking the bow line and, close in, the beam.
@@ -9923,6 +10269,7 @@ export function createScene(initial) {
       }
     }
     if (library) drawMonument(library, MONUMENTS.library)
+    if (villa) drawMonument(villa, MONUMENTS.villa)
     if (lakeFountain) {
       drawMonument(lakeFountain, MONUMENTS.fountain)
       drawFountainJets(lakeFountain)
@@ -10790,13 +11137,14 @@ export function createScene(initial) {
       walker.z = walkFloor(walker.x, walker.y)
       return true
     },
-    /** debugging: the man on foot inside 'museum', 'church', 'library' or 'chapel' (the developer view off) */
+    /** debugging: the man on foot inside 'museum', 'church', 'library', 'chapel' or 'villa' (the developer view off) */
     goIndoors(name) {
       if (!onFoot && !toggleFoot()) return false
       if (devOn) toggleDev()
       if (name === 'church') enterChurch()
       else if (name === 'library') enterLibrary()
       else if (name === 'chapel') enterChapel()
+      else if (name === 'villa') enterVilla()
       else enterMuseum()
       return true
     },
@@ -10808,7 +11156,7 @@ export function createScene(initial) {
     /** debugging: the map cell each monument stands on, by name (for devAt) */
     get places() {
       const at = (m) => (m ? [m.x | 0, m.y | 0] : null)
-      return { chapel: at(chapel), temple: at(temple), museum: at(museum), church: at(church), library: at(library), lighthouse: at(lighthouse), fountain: at(lakeFountain) }
+      return { chapel: at(chapel), temple: at(temple), museum: at(museum), church: at(church), library: at(library), villa: at(villa), lighthouse: at(lighthouse), fountain: at(lakeFountain) }
     },
     /** the developer view is on */
     get devView() { return devOn },
@@ -10831,13 +11179,14 @@ export function createScene(initial) {
       setPhase(easeDay(dayLin))
       rebuildPalettes(false)
     },
-    /** debugging: put the man inside 'museum', 'church', 'library' or 'chapel', at its door */
+    /** debugging: put the man inside 'museum', 'church', 'library', 'chapel' or 'villa', at its door */
     visit(name) {
       if (!onFoot) toggleFoot()
       if (!onFoot) return
       if (name === 'church' && church) enterChurch()
       else if (name === 'library' && library) enterLibrary()
       else if (name === 'chapel' && chapel) enterChapel()
+      else if (name === 'villa' && villa) enterVilla()
       else if (name === 'museum') enterMuseum()
     },
     /** debugging: where the man stands in the room he is in ({ x, y, yaw }, to read or move) */
@@ -10856,12 +11205,13 @@ export function createScene(initial) {
     get onFoot() { return onFoot },
     /** walking the gallery inside the museum */
     get indoors() { return onFoot && indoors },
-    /** which building he is inside, while indoors: 'museum', 'church', 'library' or 'chapel' */
+    /** which building he is inside, while indoors: 'museum', 'church', 'library', 'chapel' or 'villa' */
     get indoorsAt() {
       if (!onFoot || !indoors) return null
       if (roomNow === churchRoom) return 'church'
       if (roomNow === libraryRoom) return 'library'
       if (roomNow === cryptRoom) return 'chapel'
+      if (roomNow === villaRoom) return 'villa'
       return 'museum'
     },
     /** in the library, standing at the book stand: the book on it is open to read */

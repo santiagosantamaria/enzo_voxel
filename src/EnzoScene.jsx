@@ -76,7 +76,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const [aboard, setAboard] = useState(false)
   const [footView, setFootView] = useState('above')
   const [canBoard, setCanBoard] = useState(false) // a boat in reach on foot, or a shore aboard
-  const [indoors, setIndoors] = useState(null) // which building he is inside: 'museum', 'church', 'library', 'chapel' or null
+  const [indoors, setIndoors] = useState(null) // which building he is inside: 'museum', 'church', 'library', 'chapel', 'villa' or null
   const [atBook, setAtBook] = useState(false) // in the library, standing at the book stand
   const atBookRef = useRef(false)
   const [atArt, setAtArt] = useState(null) // in the museum, before a painting and looking at it: its id
@@ -613,7 +613,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
     wrapRef.current?.focus({ preventScroll: true })
   }
   const hints = buttons ? TOUCH_HINTS : HINTS
-  const quietInside = indoors === 'church' || indoors === 'library' || indoors === 'chapel'
+  const quietInside = indoors === 'church' || indoors === 'library' || indoors === 'chapel' || indoors === 'villa'
   const footHint = !onFoot || quietInside ? null
     : indoors
       ? (buttons

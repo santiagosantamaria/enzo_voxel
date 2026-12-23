@@ -28,6 +28,8 @@ React StrictMode runs the canvas effect twice. `EnzoScene` must call `scene.resi
 | `src/lib/church-room.ts` | Inside the lake church: nave, chapels, crossing, dome and apse in first person, drawn by its own ray tracer. |
 | `src/lib/library-room.ts` | Inside the library: a vaulted, coffered hall of books in two storeys with an iron gallery, in first person, drawn by its own ray caster. A book stand at the far end opens its book when the man walks up (`nearBook`), and a lit iron lantern beside it warms the far end and glows, to draw him there. |
 | `src/lib/crypt-room.ts` | Under the chapel: stairs, a catacomb passage and a domed crypt with the tomb of an unknown soldier, in first person, drawn by its own ray tracer, the tomb in voxels. |
+| `src/lib/villa-room.ts` | The salon of the loggia villa and its balcony over the lake, in first person, drawn by its own ray tracer, the furniture in voxels. |
+| `src/lib/voxels.ts` | What the crypt and the salon share: blocks of voxels (`Vox`), the march of a ray through one, a table of smooth noise. |
 | `src/FaustBook.jsx` | The book on the library's stand, laid over the view while the man stands at it (`scene.atBook`): it rises in, its cover swings open, and it closes and sinks away when he walks off. Scaled up by whole screen pixels. |
 | `src/lib/pixel-book.ts` | That book in pixels: a leather binding tooled in gilt, an engraving (`src/assets/spirit-plate.png`, four sepia tones, dithered) on the left page, the verses on the right; the cover drawn a column at a time as it swings. |
 | `src/lib/pixel-font.ts` | A small proportional bitmap font (capitals 5 × 7) for text drawn in pixels, with `measure`, `wrap` and `drawText`. |
@@ -78,7 +80,7 @@ In development the page exposes the scene as `window.enzoScene`:
 
 - `enzoScene.groundStats`: where the ground is drawn, its average ms, the step count, and the GPU's own times (`setup`, `shade`, `read`).
 - `enzoScene.compareGround()`: the next frame is drawn both ways. `enzoScene.groundDiff` then counts the pixels whose colour or depth differ. Expect 0 to 3 (float rounding); a facade seen head-on and close can show a few dozen more, where the edge of a band falls right on a row of pixels.
-- `enzoScene.visit('museum' | 'church' | 'library' | 'chapel')`: put the man inside at the door. `enzoScene.roomMe` is where he stands in it (`{ x, y, yaw }`, to read or move).
+- `enzoScene.visit('museum' | 'church' | 'library' | 'chapel' | 'villa')`: put the man inside at the door. `enzoScene.roomMe` is where he stands in it (`{ x, y, yaw }`, to read or move).
 
 Projection, used everywhere (`project` and the jet slices):
 
@@ -376,6 +378,16 @@ The door opens on the head of a flight of sixteen steps cut in the tufa (`crypt-
 It is a ray tracer. The crypt is a cylinder under half an ellipsoid (`crypt`), the passage three vaulted lengths, level, stairs, level (`passage`), and each niche a half cylinder under a quarter sphere (`niche`): a ray finds where it leaves the one it is in and goes on where that is an opening. What stands in it is voxels (`Vox`): the tomb in blocks that fit it closely, the mourners on a finer grid (1/20) than the rest (1/12). Each empty cell knows how many cells away the nearest full one is (`away`), and `march` leaps that far. The light on a voxel, with shadows from the four candelabra and the flame, is worked out the first time it is seen and kept (`voxLight`), and the floor's is kept on a grid (`floorLit`). On the stairs the view tilts the way he goes, by moving the horizon (`midRow`).
 
 It is built in pieces of a few milliseconds from 4 seconds after the start (`building`, `warm`), then drawn small from all round so its light is ready; walking in sooner finishes the building at once. The picture has `PIXELS` (36,000) pixels whatever the screen's size, in the screen's shape, and is drawn again only when he moves or the hour changes. Only the flame moves, drawn over the kept picture 12 times a second.
+
+### The loggia villa
+
+One on the map (`placeVilla`), on the slope above the lake between the church's library and the houses north of it: `VI_AT`, a cell pointed at in the developer view, or the nearest place that will do if the seed is another. Its front is to the nearest water. The hill is made level for it (`VI_EASE`): cut back behind, made up in front, and eased into the slope all round, bare rock that is cut away turning to grass. The house (`villaAt`) is two storeys in fresh apricot paint with three open arches below and three on columns above, and a bindweed in flower (`viCreeper`) up one corner, along the string course and over parts of a side and the back. Before it a paved strip, then a parterre of box round a fountain, and a balustrade with urns over the lake. No path leads to it. Like the other monuments it cannot be bombed.
+
+Walking in under the arches (`atVillaDoor`) takes the man up to the salon: `roomNow` is `villaRoom` and `scene.indoorsAt` is `'villa'`. The door behind him leads out again, on to the paved strip (`leaveVilla`). The page shows no hint and no buttons inside.
+
+The salon (`villa-room.ts`) is 26 across, 20 deep and 14 high. The wall to the lake has a French window open on a balcony, where he can walk out, and a casement either side. It is a ray tracer (`shoot`): a ray is in the room, in the recess of the French window or out of doors, and goes on from one to the next through an opening. The lake, its far shore and the garden below are worked out from the ray's direction (`outside`). By day the sun comes in through the windows (`sunAt`), by night the chandelier is lit; the light on the voxels and on the floor is kept for both and mixed by the hour. As in the crypt it is built in small pieces, from 12 seconds after the start, the picture has `PIXELS` (36,000) pixels, and it is drawn again only when he moves or the hour changes; between times only the lake glints, 5 times a second.
+
+Easy to get wrong: a ray straight ahead has a slope of exactly 0 across, so the reciprocals in `shoot` must take the same sign as its tests do, or a coloured line runs down the middle of the picture.
 
 ## Person
 
