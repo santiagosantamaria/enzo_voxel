@@ -19,6 +19,7 @@ import { log } from './log.ts'
 import { createMuseumRoom } from './museum-room.ts'
 import { createChurchRoom } from './church-room.ts'
 import { createLibraryRoom } from './library-room.ts'
+import { createCryptRoom } from './crypt-room.ts'
 
 const worldLog = log.child('world')
 const footLog = log.child('foot')
@@ -6115,6 +6116,7 @@ export function createScene(initial) {
   const room = createMuseumRoom()
   const churchRoom = createChurchRoom()
   const libraryRoom = createLibraryRoom()
+  const cryptRoom = createCryptRoom() // under the chapel
   let roomNow = room // the one he is in, while indoors
   let indoors = false
   let onFoot = false
@@ -7161,6 +7163,7 @@ export function createScene(initial) {
       if (roomNow.step(dt, walkTurn, walkMove, walkSide)) {
         if (roomNow === churchRoom) leaveChurch()
         else if (roomNow === libraryRoom) leaveLibrary()
+        else if (roomNow === cryptRoom) leaveChapel()
         else leaveMuseum()
       }
       return
@@ -7224,6 +7227,10 @@ export function createScene(initial) {
       }
       if (atLibraryDoor(nx, ny)) {
         enterLibrary()
+        return
+      }
+      if (atChapelDoor(nx, ny)) {
+        enterChapel()
         return
       }
       if (canStep(walker.x, walker.y, nx, ny)) {
@@ -7339,6 +7346,39 @@ export function createScene(initial) {
     walker.yaw = library.yaw
     walker.z = walkFloor(walker.x, walker.y)
     footLog.info('out of the library')
+  }
+
+  /** a step to (x, y) goes up the chapel's steps, between the columns of its porch and in at the door */
+  function atChapelDoor(x, y) {
+    if (!chapel) return false
+    const c = Math.round(Math.cos(chapel.yaw))
+    const s = Math.round(Math.sin(chapel.yaw))
+    const dx = wrapDelta(x, chapel.x)
+    const dy = wrapDelta(y, chapel.y)
+    const f = dx * s - dy * c
+    return Math.abs(dx * c + dy * s) <= 2 && f > 5 && f < CH_STEPS
+  }
+  /** in at the chapel's door: at the head of the stairs down to the crypt */
+  function enterChapel() {
+    indoors = true
+    roomNow = cryptRoom
+    benchEnd()
+    cryptRoom.enter()
+    footLog.info('into the chapel')
+  }
+  /** out through the door: on the paved square before the steps, facing away from them */
+  function leaveChapel() {
+    indoors = false
+    roomNow = room
+    if (!chapel) return
+    const c = Math.round(Math.cos(chapel.yaw))
+    const s = Math.round(Math.sin(chapel.yaw))
+    const f = CH_STEPS + 1.5
+    walker.x = wrapPos(chapel.x + f * s)
+    walker.y = wrapPos(chapel.y - f * c)
+    walker.yaw = chapel.yaw
+    walker.z = walkFloor(walker.x, walker.y)
+    footLog.info('out of the chapel')
   }
 
   // How far the water runs from (x, y) along a heading, checking the bow line and, close in, the beam.
@@ -10750,12 +10790,13 @@ export function createScene(initial) {
       walker.z = walkFloor(walker.x, walker.y)
       return true
     },
-    /** debugging: the man on foot inside 'museum', 'church' or 'library' (the developer view off) */
+    /** debugging: the man on foot inside 'museum', 'church', 'library' or 'chapel' (the developer view off) */
     goIndoors(name) {
       if (!onFoot && !toggleFoot()) return false
       if (devOn) toggleDev()
       if (name === 'church') enterChurch()
       else if (name === 'library') enterLibrary()
+      else if (name === 'chapel') enterChapel()
       else enterMuseum()
       return true
     },
@@ -10790,12 +10831,13 @@ export function createScene(initial) {
       setPhase(easeDay(dayLin))
       rebuildPalettes(false)
     },
-    /** debugging: put the man inside 'museum', 'church' or 'library', at its door */
+    /** debugging: put the man inside 'museum', 'church', 'library' or 'chapel', at its door */
     visit(name) {
       if (!onFoot) toggleFoot()
       if (!onFoot) return
       if (name === 'church' && church) enterChurch()
       else if (name === 'library' && library) enterLibrary()
+      else if (name === 'chapel' && chapel) enterChapel()
       else if (name === 'museum') enterMuseum()
     },
     /** debugging: where the man stands in the room he is in ({ x, y, yaw }, to read or move) */
@@ -10814,11 +10856,12 @@ export function createScene(initial) {
     get onFoot() { return onFoot },
     /** walking the gallery inside the museum */
     get indoors() { return onFoot && indoors },
-    /** which building he is inside, while indoors: 'museum', 'church' or 'library' */
+    /** which building he is inside, while indoors: 'museum', 'church', 'library' or 'chapel' */
     get indoorsAt() {
       if (!onFoot || !indoors) return null
       if (roomNow === churchRoom) return 'church'
       if (roomNow === libraryRoom) return 'library'
+      if (roomNow === cryptRoom) return 'chapel'
       return 'museum'
     },
     /** in the library, standing at the book stand: the book on it is open to read */

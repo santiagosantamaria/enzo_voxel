@@ -2,7 +2,7 @@
 
 ![Enzo's day: a yellow biplane over the islands](docs/enzo.png)
 
-**Enzo's day** is a pixel-art flying game. You fly a 1920s biplane over Lake Como–style islands with villas, forests, docks, classic yachts, fish and whales. You can land as a man in a boater hat, walk around, and take a sailboat out. Among the villas stand a domed chapel in a walled Italian garden and a flint garden temple at the edge of a wood, and no bomb can bring them down. Press N and the light fades to night: villa windows, garden lamps and the boats' lights come on one by one.
+**Enzo's day** is a pixel-art flying game. You fly a 1920s biplane over Lake Como–style islands with villas, forests, docks, classic yachts, fish and whales. You can land as a man in a boater hat, walk around, and take a sailboat out. Among the villas stand a domed chapel in a walled Italian garden and a flint garden temple at the edge of a wood, and no bomb can bring them down. Walk in at the chapel's door and stairs lead down through a catacomb to the tomb of an unknown soldier. Press N and the light fades to night: villa windows, garden lamps and the boats' lights come on one by one.
 
 Everything is drawn by a small software renderer in the browser, with no 3D engine. The ground and clouds are drawn on the graphics card (WebGL2) when the browser allows it, and on the CPU otherwise.
 
