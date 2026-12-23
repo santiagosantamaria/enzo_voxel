@@ -1,4 +1,5 @@
 import { clamp, frac, hash, hitCell, len, march, noise, smooth, Vox } from './voxels.ts'
+import { PHOTO, photograph } from './photos.ts'
 
 // Inside the loggia villa: the salon on the upper floor, seen in first person, after the stuccoed rooms of
 // the villas on Lake Como. The wall towards the lake has three deep openings: in the middle a tall French
@@ -80,10 +81,11 @@ const RECORD = 22 // the record, which turns while it plays, …
 const LABEL = 23 // … and the label in the middle of it
 const IVORY = 24
 const HORNWOOD = 25
+const TABLETOP = 26
 const VC = [
   null, [150, 144, 128], [106, 100, 90], [110, 72, 44], GOLD, STUCCO, [54, 46, 44], [122, 116, 106], [236, 236, 226],
   [84, 144, 98], [208, 104, 108], [62, 92, 156], [170, 88, 52], [126, 146, 118], [188, 134, 92], [226, 214, 186], [255, 236, 186], [112, 64, 104],
-  [44, 34, 34], [112, 46, 32], [150, 72, 46], [176, 146, 92], [34, 32, 38], [182, 52, 44], [232, 222, 196], [132, 56, 38],
+  [44, 34, 34], [112, 46, 32], [150, 72, 46], [176, 146, 92], [34, 32, 38], [182, 52, 44], [232, 222, 196], [132, 56, 38], [104, 58, 38],
 ]
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -370,6 +372,82 @@ function* gramophone() {
   return V
 }
 
+// ── the side table and its photographs ──
+// in the other corner, to the right of the lake wall: a small round walnut table with family pictures on
+// it, black and white, in standing frames. A frame is not made of voxels, which would step where it leans
+// and turns, but is a thin leaning board the ray meets on its own; the table's block is tall enough to hold them.
+const TX = 11.35
+const TY = 3
+const TT = 2.9 // the top of the table, high enough that the pictures are in his view from close by
+const TR = 1.45 // its radius
+const TF = [-0.77, 0.638] // the way the pictures look, into the room; and to the right of one looking at them:
+const TS = [0.638, 0.77]
+const SILVER = [186, 188, 192]
+const WALNUT = [74, 44, 30]
+const GILDED = [196, 152, 82]
+const JET = [38, 34, 34]
+// each: its print, how far to the right and to the front it stands, how it is turned, its width and height, its frame, and whether it is oval
+const FRAMES = [
+  { of: 'gentleman', a: -0.56, b: -0.62, turn: 0.1, w: 1.14, h: 1.5, rim: 0.11, metal: WALNUT },
+  { of: 'wedding', a: 0.62, b: -0.66, turn: -0.12, w: 1.16, h: 1.58, rim: 0.11, metal: SILVER },
+  { of: 'lady', a: -1.02, b: 0.12, turn: 0.32, w: 0.76, h: 0.98, rim: 0.09, metal: GILDED, oval: 1 },
+  { of: 'biplane', a: -0.14, b: 0.46, turn: 0.06, w: 1.06, h: 0.78, rim: 0.065, metal: JET },
+  { of: 'child', a: 1.06, b: 0.14, turn: -0.34, w: 0.68, h: 0.86, rim: 0.08, metal: SILVER, oval: 1 },
+  { of: 'lake', a: 0.66, b: 0.78, turn: -0.2, w: 0.76, h: 0.57, rim: 0.055, metal: GILDED },
+].map((f) => {
+  const c = Math.cos(f.turn)
+  const s = Math.sin(f.turn)
+  const lean = 0.17
+  const fx = TF[0] * c + TS[0] * s
+  const fy = TF[1] * c + TS[1] * s
+  return {
+    ...f,
+    x: TX + TS[0] * f.a + TF[0] * f.b, // the middle of its foot
+    y: TY + TS[1] * f.a + TF[1] * f.b,
+    r: [TS[0] * c - TF[0] * s, TS[1] * c - TF[1] * s], // to the right along it,
+    u: [-fx * Math.sin(lean), -fy * Math.sin(lean), Math.cos(lean)], // up it,
+    n: [fx * Math.cos(lean), fy * Math.cos(lean), Math.sin(lean)], // and out of its face
+    print: null,
+  }
+})
+const THICK = 0.05
+function* sideTable() {
+  const V = new Vox(1 / 14, TX - 1.6, TX + 1.6, TY - 1.6, TY + 1.6, 0, TT + 1.62)
+  yield* pour(V, TX - 1.6, TX + 1.6, TY - 1.6, TY + 1.6, 0, TT, (x, y, z) => {
+    const a = x - TX
+    const b = y - TY
+    const r = len(a, b)
+    if (z > TT - 0.13) return r < TR ? (r > TR - 0.09 ? MAHOGANY : TABLETOP) : 0
+    if (z > TT - 0.34) return r < TR - 0.14 ? (z < TT - 0.27 ? GILT : MAHOGANY) : 0
+    // a turned pillar on three curled feet
+    if (z > 0.55 && r < profile(PILLAR, z)) return Math.abs(z - 1.12) < 0.05 || Math.abs(z - 2.31) < 0.05 ? GILT : MAHOGANY
+    const th = Math.atan2(b, a) + 0.7
+    const e = (frac((th / (2 * Math.PI)) * 3 + 0.5) - 0.5) * ((2 * Math.PI) / 3)
+    const mid = 0.72 - 0.6 * smooth(clamp(r / 0.85, 0, 1)) + (r > 0.85 ? (r - 0.85) * 0.15 : 0)
+    return r < 1.08 && Math.abs(e) * r < 0.1 && Math.abs(z - mid) < (r > 0.9 ? 0.12 : 0.14) ? (r > 0.97 ? GILT : MAHOGANY) : 0
+  })
+  yield* V.done()
+  for (const f of FRAMES) {
+    const m = f.rim * 2
+    f.print = yield* photograph(f.of, (f.w - m) / (f.h - m))
+    yield
+  }
+  V.frames = FRAMES
+  return V
+}
+const PILLAR = [[0.5, 0.2], [0.7, 0.26], [0.95, 0.24], [1.12, 0.15], [1.3, 0.17], [1.7, 0.26], [2.1, 0.17], [2.31, 0.14], [2.45, 0.2], [2.6, 0.36]]
+/** how dark the table top is at (x, y) from the frames that stand on it, 1 for not at all */
+function underFrames(x, y) {
+  let k = 1
+  for (const f of FRAMES) {
+    const u = Math.abs((x - f.x) * f.r[0] + (y - f.y) * f.r[1]) - f.w / 2
+    const v = (x - f.x) * f.n[0] + (y - f.y) * f.n[1]
+    const d = len(Math.max(0, u), v > 0 ? v * 1.7 : Math.max(0, -v - 0.22))
+    if (d < 0.3) k *= 0.55 + 0.45 * (d / 0.3)
+  }
+  return k
+}
+
 const CH = { x: 0, y: 11.5, z: 10.6 } // the chandelier
 const CANDLES = Array.from({ length: 8 }, (_, i) => [1.35 * Math.cos((i * Math.PI) / 4), 1.35 * Math.sin((i * Math.PI) / 4)])
 function* chandelier() {
@@ -582,7 +660,7 @@ function* building() {
   const list = []
   for (const make of [
     chandelier(), consoleTable(-4, false), consoleTable(4, true), chair(-7.8), chair(7.8),
-    stool(-3.9, 5.6), stool(3.9, 5.6), sofa(-1), sofa(1), gramStand(), gramophone(), balustrade(),
+    stool(-3.9, 5.6), stool(3.9, 5.6), sofa(-1), sofa(1), gramStand(), gramophone(), sideTable(), balustrade(),
   ]) {
     const V = yield* make
     V.lamp = new Uint8Array(V.d.length)
@@ -626,7 +704,7 @@ function prepare() {
 // where he cannot stand: [x0, x1, y0, y1]
 const BLOCKS = [
   [-11.2, -8.0, 7.4, 14.2], [8.0, 11.2, 7.4, 14.2], [-5.6, -2.4, 0, 1.3], [2.4, 5.6, 0, 1.3],
-  [GX - 1.1, GX + 1.5, GY - 1.1, GY + 1.3],
+  [GX - 1.1, GX + 1.5, GY - 1.1, GY + 1.3], [TX - TR, TX + TR, TY - TR, TY + TR],
   [-8.7, -6.9, 0, 1.9], [6.9, 8.7, 0, 1.9], [-5.2, -2.6, 4.6, 6.6], [2.6, 5.2, 4.6, 6.6],
 ]
 
@@ -688,6 +766,7 @@ export function createVillaRoom() {
   let clock = 0
   let day = 1
   let wet = false // the ray ended on the lake
+  let grey = false // the ray ended on a photograph
   let disc = 0 // the ray ended on the record: its angle there, 1 to 2, or on its label, 3 to 4; 0 if not
   let playing = false
   function set(c, k = 1) {
@@ -1032,6 +1111,7 @@ export function createVillaRoom() {
 
   /** a voxel's colour and its light */
   function voxPaint(V, o) {
+    if (o < 0) return framePaint(frameOf.x, frameOf.y, TT + frameOf.h * (1 - frameV))
     const m = V.d[o]
     if (m === GLOBE) {
       set(VC[GLOBE], 0.72 + 0.28 * (1 - day))
@@ -1049,11 +1129,105 @@ export function createVillaRoom() {
       // the grooves throw back two fans of light
       if (m === RECORD) { const s = 60 * Math.max(0, Math.cos((th - 0.12) * 4 * Math.PI)) ** 6; P[0] += s; P[1] += s; P[2] += s * 1.1 }
     }
+    if (m === TABLETOP) {
+      const x = V.x0 + ((o % V.nx) + 0.5) * V.g
+      const y = V.y0 + ((((o / V.nx) | 0) % V.ny) + 0.5) * V.g
+      P[0] *= 1 + (noise(x * 1.5, y * 9) - 0.5) * 0.35
+      HIT[1] *= underFrames(x, y)
+    }
     // the varnish of the horn, where the light is on it
     if ((m === HORNWOOD || m === BRASS) && HIT[1] > 0.7) { const s = (HIT[1] - 0.7) * 70; P[0] += s; P[1] += s * 0.8; P[2] += s * 0.65 }
     // glaze, gilding and polished stone shine where the light is on them
     if ((m === GILT || m === SLAB || m >= PORCELAIN && m <= COBALT) && HIT[1] > 0.75) { const s = (HIT[1] - 0.75) * 50; P[0] += s; P[1] += s; P[2] += s }
     if (V === things[things.length - 1]) { dusk(P[0] * 0.8, P[1] * 0.9, P[2] * 1.3); }
+    return LIT
+  }
+  let frameT = 0
+  let frameOf = null // the frame the ray met, where on it (0 to 1, from the left and the top), and which side
+  let frameU = 0
+  let frameV = 0
+  let frameSide = 0 // 1 its face, 0 an edge, −1 its back
+  /** the first of the standing frames on the ray between t0 and t1 */
+  function frameHit(list, ox, oy, oz, dx, dy, dz, t0, t1) {
+    let found = false
+    for (const f of list) {
+      const { r, u, n } = f
+      const X = ox - f.x
+      const Y = oy - f.y
+      const Z = oz - TT
+      // the ray in the board's own ways: right, up and out
+      const pr = X * r[0] + Y * r[1]
+      const qr = dx * r[0] + dy * r[1]
+      const pu = X * u[0] + Y * u[1] + Z * u[2]
+      const qu = dx * u[0] + dy * u[1] + dz * u[2]
+      const pn = X * n[0] + Y * n[1] + Z * n[2]
+      const qn = dx * n[0] + dy * n[1] + dz * n[2]
+      const a = (-f.w / 2 - pr) / qr
+      const b = (f.w / 2 - pr) / qr
+      const c = -pu / qu
+      const d = (f.h - pu) / qu
+      const e = (-THICK - pn) / qn
+      const g = -pn / qn
+      const lr = Math.min(a, b)
+      const lu = Math.min(c, d)
+      const ln = Math.min(e, g)
+      const lo = Math.max(lr, lu, ln, t0)
+      if (!(lo < Math.min(Math.max(a, b), Math.max(c, d), Math.max(e, g), t1))) continue
+      const U = (pr + qr * lo) / f.w + 0.5
+      const W = 1 - (pu + qu * lo) / f.h
+      if (f.oval && len(U * 2 - 1, W * 2 - 1) > 1) continue
+      t1 = lo
+      found = true
+      frameT = lo
+      frameOf = f
+      frameU = U
+      frameV = W
+      frameSide = lo === ln ? (qn < 0 ? 1 : -1) : 0
+    }
+    return found
+  }
+  /** a frame and the photograph in it, where the ray met it */
+  function framePaint(x, y, z) {
+    const f = frameOf
+    const { n } = f
+    HIT[1] = Math.min(1.25, wallLight(x, y, z, n[0], n[1], n[2])) * (frameSide > 0 ? 1 : 0.6)
+    if (frameSide < 0) { set(JET, 1.2); return LIT }
+    // how far in from the edge, in the room's units
+    const u = frameU * f.w
+    const v = frameV * f.h
+    const R = Math.min(f.w, f.h) / 2
+    const inn = f.oval ? (1 - len(frameU * 2 - 1, frameV * 2 - 1)) * R : Math.min(u, f.w - u, v, f.h - v)
+    if (frameSide === 0 || inn < f.rim) {
+      // a rounded moulding: its upper and left sides catch the light
+      const k = clamp(inn / f.rim, 0, 1)
+      const out = f.oval ? -(frameU + frameV - 1) * 0.9 : inn === v || inn === u ? 0.5 : -0.5
+      set(f.metal, 0.86 + out * (0.5 - k) * 0.9 + (k > 0.3 && k < 0.55 && frameSide ? 0.34 : 0) - (k > 0.86 ? 0.3 : 0))
+      return LIT
+    }
+    // the print, in the size nearest to how large it is seen
+    const seen = (Math.max(f.w, f.h) / frameT) * focal * 1.15
+    const list = f.print
+    let q = 0
+    while (q < list.length - 1 && PHOTO >> (q + 1) >= seen) q++
+    const N = PHOTO >> q
+    const a = clamp(((u - f.rim) / (f.w - 2 * f.rim)) * N - 0.5, 0, N - 1.001)
+    const b = clamp(((v - f.rim) / (f.h - 2 * f.rim)) * N - 0.5, 0, N - 1.001)
+    const i = a | 0
+    const j = b | 0
+    const g = list[q]
+    const o = j * N + i
+    const top = g[o] + (g[o + 1] - g[o]) * (a - i)
+    const low = g[o + N] + (g[o + N + 1] - g[o + N]) * (a - i)
+    let w = (top + (low - top) * (b - j)) * 236
+    // the frame's shadow on it, and the glass
+    if (inn < f.rim + 0.03) w *= 0.72
+    const s = frac(frameU * 0.8 + frameV * 0.55 + (x - me.x) * 0.12)
+    if (s > 0.46 && s < 0.6) w += 13
+    P[0] = w
+    P[1] = w
+    P[2] = w
+    HIT[1] = clamp(HIT[1], 0.8, 1.04) // neither lost by candlelight nor bleached by the sun
+    grey = true
     return LIT
   }
   /** the first of the things on the ray between t0 and t1, from the room (or from the balcony): −1 if none */
@@ -1067,6 +1241,7 @@ export function createVillaRoom() {
       const V = near[i]
       const t = march(V, ox, oy, oz, dx, dy, dz, t0, best)
       if (t >= 0) { best = t; hitV = V; hitO = hitCell }
+      if (V.frames && frameHit(V.frames, ox, oy, oz, dx, dy, dz, t0, best)) { best = frameT; hitV = V; hitO = -1 }
     }
     return hitV ? best : -1
   }
@@ -1297,6 +1472,7 @@ export function createVillaRoom() {
         const dz = (midRow - row - 0.5) / focal
         wet = false
         disc = 0
+        grey = false
         rowNow = row
         const how = shoot(ox, oy, EYE, dx, dy, dz, h)
         const o = row * W + col
@@ -1309,9 +1485,16 @@ export function createVillaRoom() {
         if (how === LIT) {
           const w = HIT[1] > 1.7 ? 1.7 : HIT[1]
           // by day warm where the sun is and cooler in the shade; by night all candlelight
-          pr *= w * (1.0 * day + 1.08 * (1 - day))
-          pg *= w * ((0.95 + 0.02 * w) * day + (0.8 + 0.08 * w) * (1 - day))
-          pb *= w * (0.9 * day + (0.56 + 0.14 * w) * (1 - day))
+          if (grey) {
+            // the eye makes up for the candlelight: only a little warm
+            pr *= w * (1 + 0.02 * (1 - day))
+            pg *= w * (1 - 0.03 * (1 - day))
+            pb *= w * (0.97 - 0.13 * (1 - day))
+          } else {
+            pr *= w * (1.0 * day + 1.08 * (1 - day))
+            pg *= w * ((0.95 + 0.02 * w) * day + (0.8 + 0.08 * w) * (1 - day))
+            pb *= w * (0.9 * day + (0.56 + 0.14 * w) * (1 - day))
+          }
         }
         fb[o] = ((255 << 24) | (clamp(pb, 0, 255) << 16) | (clamp(pg, 0, 255) << 8) | clamp(pr, 0, 255)) >>> 0
       }
