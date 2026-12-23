@@ -5,6 +5,7 @@ import { createGpuWorld } from './lib/gpu-world.ts'
 import FaustBook from './FaustBook.jsx'
 import ArtworkView from './ArtworkView.jsx'
 import { PAINTINGS, loadDetail } from './lib/paintings.ts'
+import { createRecord } from './lib/record.ts'
 
 const KEYS = Object.keys(DEFAULT_PARAMS)
 
@@ -81,6 +82,9 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const atBookRef = useRef(false)
   const [atArt, setAtArt] = useState(null) // in the museum, before a painting and looking at it: its id
   const atArtRef = useRef(null)
+  const [atGram, setAtGram] = useState(false) // in the villa, standing at the gramophone
+  const atGramRef = useRef(false)
+  const [playing, setPlaying] = useState(false) // … and whether its record is playing
   const [devView, setDevView] = useState(false) // the developer view's free camera
   const [devClouds, setDevClouds] = useState(false) // … and whether it shows the clouds (C)
   const indoorsRef = useRef(null)
@@ -93,7 +97,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
   const stickRef = useRef(null) // the finger steering: where it went down, the way it has dragged, and the turn and move it gives
   const ringRef = useRef(null)
   const knobRef = useRef(null)
-  const actionsRef = useRef({ toggleWalk() {}, board() {} }) // V and E, for the buttons too
+  const actionsRef = useRef({ toggleWalk() {}, board() {}, play() {} }) // V and E, for the buttons too
   const buttonsRef = useRef(false)
   buttonsRef.current = buttons
   const phoneRef = useRef(false)
@@ -157,6 +161,10 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
     const gpu = new URLSearchParams(window.location.search).has('cpu') ? null : createGpuWorld()
     scene.setGpu(gpu)
     if (import.meta.env.DEV) window.enzoScene = scene
+    const record = createRecord((on) => {
+      scene.turnRecord(on)
+      setPlaying(on)
+    })
     let image = null
     const fire = fireRef.current
     let layer = null
@@ -249,6 +257,11 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
         atArtRef.current = scene.atArt
         setAtArt(scene.atArt)
       }
+      if (scene.atGramophone !== atGramRef.current) {
+        atGramRef.current = scene.atGramophone
+        setAtGram(scene.atGramophone)
+      }
+      record.step(dt, scene.recordLoudness)
       if (sailCueRef.current && (scene.sailing || !scene.aboard)) {
         sailCueRef.current = false
         setSailCue(false)
@@ -381,7 +394,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       }
       setCanBoard(scene.canBoard)
     }
-    actionsRef.current = { toggleWalk, board }
+    actionsRef.current = { toggleWalk, board, play: record.toggle }
     // I and Q held together: into the developer view or back out. Whatever the player was holding is let go
     // first, so the plane, the man or the boat is left still, and the camera starts still.
     const chord = new Set()
@@ -436,7 +449,8 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       }
       if (e.code === 'KeyE' && !e.repeat && scene.onFoot && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
-        board()
+        if (scene.atGramophone) record.toggle()
+        else board()
         return
       }
       if (e.code === 'Space' || e.key === ' ') {
@@ -490,6 +504,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
       fire?.removeEventListener('webglcontextlost', onFireLost)
       layer?.dispose()
       gpu?.dispose()
+      record.dispose()
       sceneRef.current = null
     }
   }, [])
@@ -726,8 +741,32 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
           </p>
         </div>
       )}
+      {atGram && !buttons && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+          <p
+            className="rounded-[3px] bg-[#0b1a33]/55 px-2.5 py-1.5 text-center font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/90"
+            style={{ textShadow: '0 1px 0 rgba(0,0,0,.45)' }}
+          >
+            {playing ? 'E to stop the record' : 'E to play the record'}
+          </p>
+        </div>
+      )}
       {buttons && (
         <>
+          {atGram && (
+            <button
+              type="button"
+              aria-label={playing ? 'Stop the record' : 'Play the record'}
+              className={`${buttonLook} border-white/70 bg-[#0b1a33]/75 active:bg-[#0b1a33]/95`}
+              style={{ right: 'max(14px, env(safe-area-inset-right))', bottom: 'max(14px, env(safe-area-inset-bottom))', touchAction: 'none' }}
+              onClick={tapButton(() => actionsRef.current.play())}
+              onPointerDown={mine}
+              onPointerMove={mine}
+              onPointerUp={mine}
+            >
+              {playing ? 'Stop' : 'Play'}
+            </button>
+          )}
           {!quietInside && (
           <button
             type="button"
@@ -742,7 +781,7 @@ export default function EnzoScene({ pixelSize = 0, showHint = true, touchControl
             {onFoot ? 'Fly' : 'Walk'}
           </button>
           )}
-          {onFoot && canBoard && (
+          {onFoot && canBoard && !indoors && (
             <button
               type="button"
               aria-label={aboard ? 'Step ashore' : 'Board the nearest boat'}

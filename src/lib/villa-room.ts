@@ -72,9 +72,18 @@ const TAPESTRY = 14
 const BALUSTER = 15
 const GLOBE = 16
 const PURPLE = 17
+const EBONY = 18
+const MAHOGANY = 19
+const MAHOGANY_HI = 20
+const BRASS = 21
+const RECORD = 22 // the record, which turns while it plays, …
+const LABEL = 23 // … and the label in the middle of it
+const IVORY = 24
+const HORNWOOD = 25
 const VC = [
   null, [150, 144, 128], [106, 100, 90], [110, 72, 44], GOLD, STUCCO, [54, 46, 44], [122, 116, 106], [236, 236, 226],
   [84, 144, 98], [208, 104, 108], [62, 92, 156], [170, 88, 52], [126, 146, 118], [188, 134, 92], [226, 214, 186], [255, 236, 186], [112, 64, 104],
+  [44, 34, 34], [112, 46, 32], [150, 72, 46], [176, 146, 92], [34, 32, 38], [182, 52, 44], [232, 222, 196], [132, 56, 38],
 ]
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -236,6 +245,131 @@ function* chair(cx) {
   return V
 }
 
+// ── the gramophone ──
+// in the corner to the left of the lake wall: a table with a shelf of records, and on it a machine of the
+// 1920s, its mahogany horn turned to the room
+const GX = -11.1
+const GY = 3
+const GT = 2.3 // the top of its table …
+const GD = GT + 0.86 // … and of its case, where the record lies
+const GH = [0.94, 0.34] // the way the horn points, across and down the room …
+const GUP = 0.5 // … and how it rises, in radians
+const HORN = [[0, 0.11], [0.35, 0.15], [0.9, 0.24], [1.5, 0.4], [2.0, 0.6], [2.35, 0.84], [2.6, 1.14], [2.7, 1.24]]
+function* gramStand() {
+  const V = new Vox(1 / 14, GX - 1.1, GX + 1.1, GY - 1.1, GY + 1.1, 0, GT)
+  yield* pour(V, GX - 1.1, GX + 1.1, GY - 1.1, GY + 1.1, 0, GT, (x, y, z) => {
+    const a = Math.abs(x - GX)
+    const b = Math.abs(y - GY)
+    const m = Math.max(a, b)
+    if (z > GT - 0.16) return m < 1.06 ? MAHOGANY : 0
+    if (len(a - 0.84, b - 0.84) < legR(z, GT - 0.16) * 1.15) return z > GT - 0.36 ? GILT : MAHOGANY
+    if (z > GT - 0.46) return m > 0.8 && m < 0.9 ? MAHOGANY_HI : 0
+    if (z > 0.5 && z < 0.62) return m < 0.86 ? MAHOGANY : 0
+    // records in their sleeves, stood on the shelf, one or two leaning out
+    if (z > 0.62 && z < 1.62 && b < 0.7) {
+      const i = Math.floor((y - GY + 0.7) / 0.11)
+      const out = hash(i, 5) * 0.16
+      if (a > 0.5 + out || z > 1.45 + out * 0.8) return 0
+      return [RUST, SAGE, EBONY, TAPESTRY, COBALT, MAHOGANY_HI][(hash(i, 9) * 6) | 0]
+    }
+    return 0
+  })
+  yield* V.done()
+  return V
+}
+/** which way the horn's skin faces at (x, y, z), into N: from its curve, as its thin shell is too rough to tell; false off it */
+function hornFacing(x, y, z, N) {
+  const [hx, hy] = GH
+  const cu = Math.cos(GUP)
+  const su = Math.sin(GUP)
+  const fo = (x - GX) * hx + (y - GY) * hy + 0.7
+  const s = -(x - GX) * hy + (y - GY) * hx
+  const fz = z - GD - 0.92
+  const l = fo * cu + fz * su
+  if (l < 0.25 || l > 2.66) return false
+  const n = fz * cu - fo * su
+  const q = len(n, s)
+  const wide = profile(HORN, l)
+  if (q > wide + 0.2 || q < wide - 0.25) return false
+  const slope = (profile(HORN, Math.min(2.69, l + 0.12)) - profile(HORN, l - 0.12)) / Math.min(0.24, 2.81 - l)
+  // each petal bows a little between its seams
+  const th = Math.atan2(n, s) / (Math.PI / 5)
+  const bow = (th - Math.round(th)) * 0.7
+  const side = q < wide - 0.005 ? -1 : 1 // inside it, or out
+  const rn = (n / q) * side
+  const rs = (s / q) * side
+  const en = rn + (-s / q) * bow
+  const es = rs + (n / q) * bow
+  const el = -slope * side
+  const k = 1 / Math.sqrt(en * en + es * es + el * el)
+  // back from along, up and across the horn to the room's own ways
+  const f = el * cu - en * su
+  N[0] = (f * hx - es * hy) * k
+  N[1] = (f * hy + es * hx) * k
+  N[2] = (el * su + en * cu) * k
+  return true
+}
+function* gramophone() {
+  const V = new Vox(1 / 16, GX - 1.2, GX + 2.4, GY - 1.4, GY + 2.2, GT, GT + 4.1)
+  const [hx, hy] = GH
+  const cu = Math.cos(GUP)
+  const su = Math.sin(GUP)
+  yield* pour(V, GX - 1.2, GX + 2.4, GY - 1.4, GY + 2.2, GT, GT + 4.1, (x, y, z) => {
+    const a = x - GX
+    const b = y - GY
+    const m = Math.max(Math.abs(a), Math.abs(b))
+    // the case: a stepped foot, mahogany panels between ebony corners, a thin overhanging lid
+    if (z < GD) {
+      const h = z - GT
+      if (h < 0.12) return m < 1.0 ? EBONY : 0
+      if (h < 0.2) return m < 0.93 ? EBONY : 0
+      if (h > 0.78) return m < 0.95 ? EBONY : 0
+      if (m > 0.86) return 0
+      const w = Math.min(Math.abs(a), Math.abs(b))
+      if (w > 0.7) return Math.abs(frac(h * 7) - 0.5) < 0.2 ? MAHOGANY : EBONY
+      if (a > 0.8 && Math.abs(b) < 0.17 && Math.abs(h - 0.42) < 0.09) return IVORY // the maker's plate
+      return w > 0.62 || h < 0.27 || h > 0.71 ? EBONY : noise(x * 3 + y * 3, z * 9) > 0.55 ? MAHOGANY_HI : MAHOGANY
+    }
+    const up = z - GD
+    const r = len(a, b)
+    if (up < 0.07) return r < 0.72 ? BRASS : 0
+    if (up < 0.15) return r < 0.2 ? LABEL : r < 0.68 ? RECORD : 0
+    if (r < 0.035 && up < 0.24) return BRASS
+    const f = a * hx + b * hy // along the horn's way
+    const s = -a * hy + b * hx // and across it
+    // the winding handle, on the side towards the room
+    if (Math.abs(a - 0.72) < 0.045 && b > 0.78 && b < 0.84 && up < 0.24) return BRASS
+    if (Math.abs(a - 0.72) < 0.05 && b > 0.78 && b < 1.12 && Math.abs(up - 0.24) < 0.04) return BRASS
+    if (len(a - 0.72, b - 1.08) < 0.07 && up > 0.24 && up < 0.48) return MAHOGANY
+    // the bracket behind, the bent pipe up from it, and the arm down to the needle
+    if (len(f + 0.88, s) < 0.1 && up < 0.8) return BRASS
+    const bend = len(f + 0.68, up - 0.72)
+    if (f < -0.66 && up > 0.6 && len(bend - 0.2, s) < 0.12) return BRASS
+    const t = (f + 0.88) / 1.25
+    if (t > 0 && t < 1 && len(s - 0.24 * t, up - 0.46 + 0.1 * t) < 0.075) return BRASS
+    if (Math.abs(f - 0.38) < 0.06 && len(s - 0.26, up - 0.36) < 0.17) return len(s - 0.26, up - 0.36) < 0.1 ? IVORY : BRASS
+    if (len(f - 0.38, s - 0.26) < 0.035 && up < 0.24) return BRASS
+    // the horn
+    const fz = up - 0.92
+    const fo = f + 0.7
+    const l = fo * cu + fz * su
+    if (l < 0 || l > 2.7) return 0
+    const n = fz * cu - fo * su
+    const q = len(n, s)
+    const th = Math.atan2(n, s) / (Math.PI / 5)
+    const e = Math.abs(th - Math.round(th)) // ten petals, a seam between each two, their edges a little rounded
+    const wide = profile(HORN, l) * (1 - (l > 1 ? 0.035 * (l - 1) * (1 - Math.min(1, (0.5 - e) * -2 + 1)) : 0))
+    if (q > wide + 0.05 || q < wide - 0.06) return 0
+    if (l < 0.22) return BRASS
+    if (l > 2.63 - 0.12 * e) return l > 2.68 - 0.12 * e ? 0 : EBONY
+    if (l > 0.9 && (0.5 - e) * q * 0.63 < 0.032) return EBONY
+    return HORNWOOD
+  })
+  yield* V.done()
+  V.facing = hornFacing
+  return V
+}
+
 const CH = { x: 0, y: 11.5, z: 10.6 } // the chandelier
 const CANDLES = Array.from({ length: 8 }, (_, i) => [1.35 * Math.cos((i * Math.PI) / 4), 1.35 * Math.sin((i * Math.PI) / 4)])
 function* chandelier() {
@@ -384,6 +518,7 @@ function lampLight(x, y, z, nx, ny, nz) {
   return n > 0 ? (n * 1.15) / (1 + d2 / 120) : 0
 }
 
+const NORMAL = [0, 0, 0]
 /** the light on cell o of V, by day and by night: kept in V.light and V.lamp */
 function voxLight(V, o) {
   const { nx, ny, nz, d, g } = V
@@ -415,8 +550,17 @@ function voxLight(V, o) {
   const x = V.x0 + (i + 0.5) * g
   const y = V.y0 + (j + 0.5) * g
   const z = V.z0 + (k + 0.5) * g
-  const ao = clamp(0.35 + (open / 125) * 1.2, 0.4, 1.1)
+  let ao = clamp(0.35 + (open / 125) * 1.2, 0.4, 1.1)
   const s = g * 2.4
+  let gleam = 0
+  if (V.facing && d[o] === HORNWOOD && V.facing(x, y, z, NORMAL)) {
+    ax = NORMAL[0]
+    ay = NORMAL[1]
+    az = NORMAL[2]
+    // darker down its throat; the varnish gleams towards the middle of the room
+    ao = clamp(0.35 + len(len(x - GX + 0.6, y - GY + 0.2), z - GD - 0.9) * 0.27, 0.45, 1)
+    gleam = 0.9 * Math.max(0, ax * 0.62 + ay * 0.36 + az * 0.7) ** 14
+  }
   if (y < -DEEP) {
     // out on the balcony: the sky, and the sun over the lake
     const n = Math.max(0, (SX * ax - ay + SZ * az) / 1.36)
@@ -424,13 +568,13 @@ function voxLight(V, o) {
     V.lamp[o] = clamp(Math.round((0.3 + 0.1 * Math.max(0, ay)) * ao * 110), 1, 255)
     return
   }
-  let e = (0.46 + 0.08 * az) * ao + windowLight(x, y, z, ax, ay, az) * ao
+  let e = (0.46 + 0.08 * az) * ao + windowLight(x, y, z, ax, ay, az) * ao + gleam
   const n = (SX * ax - ay + SZ * az) / 1.36
   if (n > 0.05 && sunAt(x, y, z) && !hidden(x + ax * s, y + ay * s, z + az * s, SX, -1, SZ, y)) e += n * 0.8
   V.light[o] = clamp(Math.round(e * 110), 1, 255)
   let q = lampLight(x, y, z, ax, ay, az)
   if (q > 0.04 && V !== things[0] && hidden(x + ax * s, y + ay * s, z + az * s, CH.x - x, CH.y - y, CH.z - 1.1 - z, 0.9)) q = 0
-  V.lamp[o] = clamp(Math.round(((0.3 + 0.05 * az) * ao + q) * 110), 1, 255)
+  V.lamp[o] = clamp(Math.round(((0.3 + 0.05 * az) * ao + q + gleam * 0.7) * 110), 1, 255)
 }
 
 /** all that is built before anyone can walk in, in pieces of a few milliseconds */
@@ -438,7 +582,7 @@ function* building() {
   const list = []
   for (const make of [
     chandelier(), consoleTable(-4, false), consoleTable(4, true), chair(-7.8), chair(7.8),
-    stool(-3.9, 5.6), stool(3.9, 5.6), sofa(-1), sofa(1), balustrade(),
+    stool(-3.9, 5.6), stool(3.9, 5.6), sofa(-1), sofa(1), gramStand(), gramophone(), balustrade(),
   ]) {
     const V = yield* make
     V.lamp = new Uint8Array(V.d.length)
@@ -482,6 +626,7 @@ function prepare() {
 // where he cannot stand: [x0, x1, y0, y1]
 const BLOCKS = [
   [-11.2, -8.0, 7.4, 14.2], [8.0, 11.2, 7.4, 14.2], [-5.6, -2.4, 0, 1.3], [2.4, 5.6, 0, 1.3],
+  [GX - 1.1, GX + 1.5, GY - 1.1, GY + 1.3],
   [-8.7, -6.9, 0, 1.9], [6.9, 8.7, 0, 1.9], [-5.2, -2.6, 4.6, 6.6], [2.6, 5.2, 4.6, 6.6],
 ]
 
@@ -543,6 +688,8 @@ export function createVillaRoom() {
   let clock = 0
   let day = 1
   let wet = false // the ray ended on the lake
+  let disc = 0 // the ray ended on the record: its angle there, 1 to 2, or on its label, 3 to 4; 0 if not
+  let playing = false
   function set(c, k = 1) {
     P[0] = c[0] * k
     P[1] = c[1] * k
@@ -588,6 +735,19 @@ export function createVillaRoom() {
     // he is drawn in to the middle of the French window rather than caught on its jamb
     else if (ny < BODY + 0.5 && ny > -DEEP - BODY - 0.5 && Math.abs(nx) < OW) me.x -= Math.sign(me.x) * Math.min(Math.abs(me.x), k * 0.7)
     return false
+  }
+
+  /** he stands by the gramophone, and looks at it */
+  function nearGramophone() {
+    const dx = GX - me.x
+    const dy = GY - me.y
+    const d = len(dx, dy)
+    return d < 6.4 && dx * Math.sin(me.yaw) - dy * Math.cos(me.yaw) > d * 0.55
+  }
+  /** how loud the record is where he stands, 0 to 1 */
+  function loudness() {
+    const d = len(GX - me.x, GY - me.y)
+    return (me.y < -DEEP ? 0.6 : 1) / (1 + (d / 13) ** 2)
   }
 
   // ── painting: each sets P, the colour in full light ──
@@ -880,7 +1040,17 @@ export function createVillaRoom() {
     }
     if (!V.light[o]) voxLight(V, o)
     HIT[1] = (V.light[o] * day + V.lamp[o] * (1 - day)) / 110
-    set(VC[m], m === LEATHER || m === STONE || m === BALUSTER ? 0.96 + 0.08 * hash(o, 3) : 0.92 + 0.16 * hash(o, 5))
+    set(VC[m], m === LEATHER || m === STONE || m === BALUSTER || m === HORNWOOD ? 0.96 + 0.08 * hash(o, 3) : 0.92 + 0.16 * hash(o, 5))
+    if (m === RECORD || m === LABEL) {
+      const nx = V.nx
+      const g = V.g
+      const th = Math.atan2(V.y0 + ((((o / nx) | 0) % V.ny) + 0.5) * g - GY, V.x0 + ((o % nx) + 0.5) * g - GX) / (2 * Math.PI)
+      disc = (m === LABEL ? 3 : 1) + frac(th)
+      // the grooves throw back two fans of light
+      if (m === RECORD) { const s = 60 * Math.max(0, Math.cos((th - 0.12) * 4 * Math.PI)) ** 6; P[0] += s; P[1] += s; P[2] += s * 1.1 }
+    }
+    // the varnish of the horn, where the light is on it
+    if ((m === HORNWOOD || m === BRASS) && HIT[1] > 0.7) { const s = (HIT[1] - 0.7) * 70; P[0] += s; P[1] += s * 0.8; P[2] += s * 0.65 }
     // glaze, gilding and polished stone shine where the light is on them
     if ((m === GILT || m === SLAB || m >= PORCELAIN && m <= COBALT) && HIT[1] > 0.75) { const s = (HIT[1] - 0.75) * 50; P[0] += s; P[1] += s; P[2] += s }
     if (V === things[things.length - 1]) { dusk(P[0] * 0.8, P[1] * 0.9, P[2] * 1.3); }
@@ -1079,6 +1249,9 @@ export function createVillaRoom() {
   let zb = new Float32Array(0)
   let waves = new Int32Array(0) // the pixels that show the lake
   let wavesN = 0
+  let grooves = new Int32Array(0) // … and those that show the record
+  let turned = new Float32Array(0) // where round it each of them is (see disc)
+  let groovesN = 0
   /** the salon at W × H into fb, and the depth of each pixel into zb */
   function draw(fb, W, H, night, zb, waves) {
     day = 1 - clamp(night, 0, 1)
@@ -1092,6 +1265,7 @@ export function createVillaRoom() {
     const ox = me.x
     const oy = me.y
     let nw = 0
+    groovesN = 0
     for (let col = 0; col < W; col++) {
       const cam = (2 * (col + 0.5)) / W - 1
       const dx = fx + rx * cam
@@ -1122,11 +1296,13 @@ export function createVillaRoom() {
       for (let row = 0; row < H; row++) {
         const dz = (midRow - row - 0.5) / focal
         wet = false
+        disc = 0
         rowNow = row
         const how = shoot(ox, oy, EYE, dx, dy, dz, h)
         const o = row * W + col
         zb[o] = HIT[0]
         if (wet) waves[nw++] = o
+        else if (disc > 0 && groovesN < grooves.length) { grooves[groovesN] = o; turned[groovesN++] = disc }
         let pr = P[0]
         let pg = P[1]
         let pb = P[2]
@@ -1181,8 +1357,22 @@ export function createVillaRoom() {
     }
   }
 
+  /** the record going round, 78 turns a minute: a scratch of light on it, and the printing on its label */
+  function spin(fb, now) {
+    for (let i = 0; i < groovesN; i++) {
+      const label = turned[i] >= 3
+      const a = frac(turned[i] - now * 1.3)
+      if (label ? a > 0.5 : a > 0.09 && Math.abs(a - 0.55) > 0.045) continue
+      const v = fb[grooves[i]]
+      const k = label ? 0.62 : 1
+      const up = label ? 0 : 38
+      fb[grooves[i]] = ((255 << 24) | (Math.min(255, ((v >> 16) & 255) * k + up) << 16) | (Math.min(255, ((v >> 8) & 255) * k + up) << 8) | Math.min(255, (v & 255) * k + up)) >>> 0
+    }
+  }
+
   // As in the crypt: a fixed count of pixels scaled up to the screen, drawn again only when he moves or the
-  // hour does; between times only the lake glints, five times a second, and only while it is in sight.
+  // hour does; between times only the lake glints, five times a second, and the record
+  // turns while it plays, twelve times a second, each only while it is in sight.
   const PIXELS = 36000
   let picture = new Uint32Array(0)
   let moving = new Uint32Array(0)
@@ -1196,6 +1386,7 @@ export function createVillaRoom() {
   let fYaw = NaN
   let fNight = -1
   let tick = -1
+  let beat = -1
 
   function render(fb, W, H, night) {
     const s = Math.min(1, Math.sqrt(PIXELS / (W * H)))
@@ -1207,6 +1398,8 @@ export function createVillaRoom() {
       moving = new Uint32Array(w * h)
       zb = new Float32Array(w * h)
       waves = new Int32Array(w * h)
+      grooves = new Int32Array(w * h)
+      turned = new Float32Array(w * h)
       scaled = new Uint32Array(W * H)
       pw = w
       ph = h
@@ -1224,10 +1417,13 @@ export function createVillaRoom() {
       fresh = true
     }
     const now = Math.floor(clock * 5)
-    if (fresh || (wavesN > 0 && now !== tick)) {
+    const turn = playing && groovesN > 0 ? Math.floor(clock * 12) : -1
+    if (fresh || (wavesN > 0 && now !== tick) || turn !== beat) {
       tick = now
+      beat = turn
       moving.set(picture)
       glint(moving, now)
+      if (turn >= 0) spin(moving, turn / 12)
       if (w === W && h === H) scaled.set(moving)
       else {
         for (let row = 0; row < H; row++) {
@@ -1259,5 +1455,11 @@ export function createVillaRoom() {
   }
   if (typeof window !== 'undefined') window.setTimeout(warm, 12000)
 
-  return { enter, step, render, me, prepare }
+  return {
+    enter, step, render, me, prepare, loudness,
+    get nearGramophone() { return nearGramophone() },
+    /** whether the record is turning */
+    get playing() { return playing },
+    set playing(on) { playing = on },
+  }
 }

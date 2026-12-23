@@ -11218,6 +11218,12 @@ export function createScene(initial) {
     get atBook() { return onFoot && indoors && !devOn && roomNow === libraryRoom && libraryRoom.nearBook },
     /** in the museum, standing before a painting and looking at it: its id (paintings.ts), or null */
     get atArt() { return onFoot && indoors && !devOn && roomNow === room ? room.nearArt : null },
+    /** in the villa's salon, standing at the gramophone: E starts or stops the record */
+    get atGramophone() { return onFoot && indoors && !devOn && roomNow === villaRoom && villaRoom.nearGramophone },
+    /** how loud its record is where he stands, 0 to 1: 0 anywhere but in the villa */
+    get recordLoudness() { return onFoot && indoors && roomNow === villaRoom ? villaRoom.loudness() : 0 },
+    /** the record turns, or stands still */
+    turnRecord(on) { villaRoom.playing = on },
     get aboard() { return aboard >= 0 },
     get footView() { return footView === 1 ? 'first' : 'above' },
     /** the boat you are in is under way */
