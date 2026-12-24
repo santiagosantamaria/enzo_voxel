@@ -280,7 +280,7 @@ function normalise(field) {
 //        9 tree top · 10 tree · 11 tree edge · 12 rock · 13 rock dark · 14 rock light · 15 snow · 16 snow shade
 //        17–19 stucco wall: ochre, cream, salmon (the top is the terracotta eave) · 20 roof · 21 roof shaded side
 //        22 roof sunny side · 23 rubble · 24 scorch · 25 dock · 26 dock dark · 27 stucco wall, pale yellow
-//        28–31 the same four walls with a column of shuttered windows · 32–33 unused (were a tower) · 34 cypress
+//        28–31 the same four walls with a column of shuttered windows · 32 a chimney · 33 unused · 34 cypress
 //        35 balustrade · 36 topiary · 37–39 fir: top, body, edge · 40–42 round-crowned tree: top, body, edge
 //        villa gardens: 43 box hedge · 44 stone (fountain rim) · 45 fountain water · 46 plinth and spout
 //        47–49 flowers: pink, yellow, white · 50 clipped lawn · 51–52 paving, light and dark
@@ -300,7 +300,7 @@ const MAT_TOP = [
   [196, 154, 96], [154, 112, 66],
   [178, 86, 58],
   [178, 86, 58], [178, 86, 58], [178, 86, 58], [178, 86, 58],
-  [238, 236, 228], [212, 208, 200], [44, 92, 54], [238, 234, 224], [112, 178, 74],
+  [150, 78, 56], [212, 208, 200], [44, 92, 54], [238, 234, 224], [112, 178, 74],
   [72, 146, 98], [44, 116, 78], [30, 90, 62],
   [76, 162, 62], [46, 128, 52], [30, 98, 46],
   [52, 118, 58], [178, 174, 166], [118, 186, 214], [206, 204, 198],
@@ -338,7 +338,6 @@ const WALLS = [17, 18, 19, 27] // stucco colours; the windowed wall of each is W
 const WINDOWED = [28, 29, 30, 31]
 const M_HSTONE = 53 // a house's white stone: corner pilasters, trim
 const M_PORTAL = [54, 55, 59, 60] // the bay with the door, in each wall colour (as WALLS)
-const M_SLAT = 56
 const M_IRON = 57
 const M_DOOR = 58
 /** the stream's water, and its white water where it drops: drawn as water (the sea is 0–3), but not the sea */
@@ -368,6 +367,34 @@ FACADE[M_HSTONE] = 3
 // a house's roof (kind 5): its sides show only over the walls; under the eaves, the wall in front of it
 const F_ROOF = 5
 for (const m of [20, 21, 22]) FACADE[m] = F_ROOF
+const M_CHIMNEY = 32 // it stands on the roof, and is drawn with it
+FACADE[M_CHIMNEY] = F_ROOF
+// Each house has its own look, drawn once when the world is made and kept in lookMap for every cell of it.
+// For a cell of its walls: its stucco (4 bits, HOUSE_COL), its shutters (2), its windows (2: closed shutters,
+// open ones, arched, open under a pediment), what is under them (2: nothing, balconies on the first floor,
+// on every upper floor, boxes of geraniums), corners of alternate blocks in place of pilasters (1), a ground
+// floor with joints (1), and how high creeper grows on that cell, in fifteenths of the wall (4). For a cell
+// of its roof: its tiles (2), which follow from the walls' look (tilesOf), as the roof's edge lies on the walls.
+// For a chimney: its stucco (4).
+const tilesOf = (look) => (look + (look >> 4)) & 3
+const LOOK_SHUT = 16 // where in HOUSE_COL the shutters start …
+const LOOK_SLAT = 20
+const LOOK_ROOF = 24 // … the roofs' tops: four tiles by three slopes (materials 20, 21, 22) …
+const LOOK_EDGE = 36 // … and their sides
+const LOOK_IVY = 48 // then creeper, creeper in shadow, its flowers, geraniums, window glass
+const HOUSE_COL = [
+  [228, 186, 108], [236, 202, 134], [218, 166, 96], [242, 194, 144],
+  [238, 224, 190], [244, 238, 220], [232, 212, 170], [242, 218, 188],
+  [224, 158, 120], [236, 176, 164], [206, 116, 104], [236, 182, 148],
+  [236, 210, 132], [242, 224, 164], [230, 196, 112], [238, 192, 178],
+  [58, 104, 72], [42, 80, 66], [116, 72, 50], [106, 122, 130],
+  [36, 70, 50], [26, 54, 46], [82, 48, 36], [78, 92, 100],
+  [212, 108, 70], [176, 82, 56], [234, 140, 94], [192, 114, 84], [158, 86, 64], [214, 144, 110],
+  [204, 94, 66], [166, 72, 52], [226, 122, 86], [206, 130, 98], [170, 102, 78], [226, 162, 128],
+  [170, 78, 54], [148, 64, 44], [188, 96, 64], [152, 84, 62], [130, 68, 50], [172, 106, 80],
+  [162, 70, 50], [138, 56, 42], [180, 86, 62], [164, 98, 74], [140, 80, 62], [182, 122, 96],
+  [74, 130, 58], [44, 94, 46], [228, 218, 248], [208, 54, 62], [72, 90, 106],
+]
 const FAC_WALK = 12 // how many cells the renderers walk back along a ray to find where it came into a house
 const F_WALL = 0
 const F_WALL_DK = 1
@@ -379,15 +406,38 @@ const F_LIT = 6
 const F_IRON = 7
 const F_DOOR = 8
 const F_BAND = 9 // far off: the wall and the shutters together
+const F_IVY = 10
+const F_IVY_DK = 11
+const F_BLOOM = 12
+const F_GERANIUM = 13
+const F_GLASS = 14
+const NROLE = 15
 const FAC_L1 = 2.5 // pixels a unit: from here the cornice, the bands and the windows' shape …
 const FAC_L2 = 7 // … the frames, the little cornices, the door's arch, the joints …
 const FAC_L3 = 14 // … the slats, the balcony's bars
 /**
  * what a house wall shows at a point of its face: fk its FACADE value, dTop how far below the eave, a
  * across the cell (0 to 1), mp pixels a unit, cell the cell's index and on how many windows of 256 are lit
- * (both for the lit ones), floors how many floors the house has (from the ground in front of the wall)
+ * (both for the lit ones), floors how many floors the house has (from the ground in front of the wall),
+ * look the cell's look (lookMap)
  */
-function facadeAt(fk, dTop, a, mp, cell, on, floors) {
+function facadeAt(fk, dTop, a, mp, cell, on, floors, look) {
+  const role = wallAt(fk, dTop, a, mp, cell, on, floors, look)
+  // creeper, over all but the openings and what hangs under the eaves
+  const grown = look >>> 12
+  if (grown === 0 || role === F_LIT || role >= F_IRON && role < F_BAND || role > F_IVY_DK) return role
+  const up = floors * FLOOR_H - dTop
+  const reach = (grown / 15) * floors * FLOOR_H
+  if (mp < FAC_L1) return up < reach ? F_IVY : role
+  if (role === F_SHUTTER || role === F_SLAT || dTop < 0.5) return role
+  const leaf = hash8(cell * 128 + (Math.floor(up * 3) & 31) * 4 + Math.floor(a * 4))
+  if (up > reach + (leaf - 128) / 90) return role
+  if (up > reach * 0.7 && (leaf & 7) === 0) return role // thinner towards its top
+  if (mp >= FAC_L2 && leaf > 238) return F_BLOOM
+  return (leaf & 3) === 3 ? F_IVY_DK : F_IVY
+}
+/** the wall itself, without its creeper */
+function wallAt(fk, dTop, a, mp, cell, on, floors, look) {
   const kind = fk & 7
   const da = Math.abs(a - 0.5)
   const fl = Math.max(0, Math.floor(dTop / FLOOR_H))
@@ -417,24 +467,40 @@ function facadeAt(fk, dTop, a, mp, cell, on, floors) {
   }
   // a stone band at the foot of each floor (on the ground floor, the plinth)
   if (r > FLOOR_H - 0.28) return F_STONE
+  // corners of blocks, every other one the wall's own stucco
+  if (kind === 3 && ((look >> 10) & 1) === 1 && (Math.floor(dTop / 0.8) & 1) === 1) return F_WALL
   // the pilaster, the same all the way up, with joints
   if (kind === 3) return l2 && (dTop / 0.8) % 1 < 0.08 ? F_STONE_DK : F_STONE
   if (windowed) {
-    // a balcony over the door: the railing in front of the window, the slab, its shadow
-    if (kind === 4 && fl === floors - 2) {
+    const style = (look >> 6) & 3
+    const under = (look >> 8) & 3
+    // a balcony, over the door and on some houses at more windows: the railing in front, the slab, its shadow
+    if ((kind === 4 || under === 1) ? fl === floors - 2 : under === 2 && !ground) {
       if (r >= 3.2 && r < 3.95 && da < 0.47) {
         if (!l3 || r < 3.3 || (a * 9) % 1 < 0.4) return F_IRON
       } else if (r >= 3.95 && r < 4.15 && da < 0.5) return F_STONE
       else if (l2 && r >= 4.15 && r < 4.4 && da < 0.45) return dk
     }
+    // geraniums in a box on the sill
+    if (l2 && under === 3 && kind === 2 && !ground && da < 0.42 && r >= 3.65 && r < 4.05) {
+      return hash8(cell * 16 + Math.floor(a * 9)) < 120 ? F_GERANIUM : F_IVY
+    }
     // the window, most of the cell wide: shutters (or lit, at night), its frame, a little cornice over it
-    if (da < 0.4 && r >= 1.4 && r < 3.95) {
+    const head = style === 2 && l2 ? 1.4 + 0.5 * (1 - Math.sqrt(Math.max(0, 1 - (da / 0.4) ** 2))) : 1.4
+    if (da < 0.4 && r >= head && r < 3.95) {
+      // open shutters, folded back either side of the glass; here and there one is closed
+      if ((style & 1) === 1 && hash8(cell * 8 + fl + 5) >= 60) {
+        if (da < 0.2) return l3 && (da < 0.02 || Math.abs(r - 2.5) < 0.05) ? F_STONE : lit ? F_LIT : F_GLASS
+        return l3 && (da < 0.225 || (r * 5) % 1 < 0.3) ? F_SLAT : F_SHUTTER
+      }
       if (lit) return l3 && da < 0.02 ? F_SLAT : F_LIT
       return l3 && (da < 0.02 || (r * 5) % 1 < 0.3) ? F_SLAT : F_SHUTTER
     }
     if (l2 && da < 0.47 && r >= 1.25 && r < 4.1) return F_STONE
-    if (l2 && da < 0.5 && r >= 0.95 && r < 1.25) return F_STONE
+    if (l2 && style === 3 ? r >= 0.72 && r < 1.25 && da < (r - 0.66) * 0.85 : l2 && r >= 0.95 && r < 1.25) return F_STONE
   }
+  // the joints of a ground floor laid in courses
+  if (l2 && ground && ((look >> 11) & 1) === 1 && (r / 0.62) % 1 < 0.13) return F_WALL_DK
   return F_WALL
 }
 /** trees, three kinds: [middle, body, edge] materials. The middle cell is the trunk under the leaves. */
@@ -3110,15 +3176,15 @@ export function createScene(initial) {
   const jetPalDim = new Uint32Array(96) // one tone down, for surfaces turned away
   const jetPalDay = new Uint32Array(96) // jetPal in daylight: the cockpit is painted in it, then toned live
   const cockpitTint = [256, 256, 256] // that tone: r, g, b in 256ths
-  let shutterLit = 0 // green shutters on the villas
-  let shutterShade = 0
   let winLit = 0 // a villa window lit from inside, at night
   let winOn = 0 // how many windows in 256 are lit now: those whose hash8 is under this
-  const facPal = new Uint32Array(10) // a facade's colours for this column, by role (F_…)
+  const facPal = new Uint32Array(NROLE) // a facade's colours for this column, by role (F_…)
   const topLit = new Uint32Array(NMAT)
   const topShade = new Uint32Array(NMAT)
   const sideLit = new Uint32Array(NMAT)
   const sideShade = new Uint32Array(NMAT)
+  const houseLit = new Uint32Array(HOUSE_COL.length)
+  const houseShade = new Uint32Array(HOUSE_COL.length)
   const cloudTop = new Uint32Array(CK)
   const cloudSide = new Uint32Array(CK)
   const flamePal = new Uint32Array(6)
@@ -3229,9 +3295,11 @@ export function createScene(initial) {
       topShade[m] = pack(t[0] * 0.62, t[1] * 0.67, t[2] * 0.8)
       sideShade[m] = pack(s[0] * 0.62, s[1] * 0.67, s[2] * 0.8)
     }
-    const sh = gradeT([58, 104, 72], 1, 1)
-    shutterLit = pack(sh[0], sh[1], sh[2])
-    shutterShade = pack(sh[0] * 0.62, sh[1] * 0.67, sh[2] * 0.8)
+    for (let i = 0; i < HOUSE_COL.length; i++) {
+      const c = gradeT(HOUSE_COL[i], 1, 1)
+      houseLit[i] = pack(c[0], c[1], c[2])
+      houseShade[i] = pack(c[0] * 0.62, c[1] * 0.67, c[2] * 0.8)
+    }
     winLit = pack(255, 194, 102)
     winOn = Math.round(WIN_LIT * lampK)
     for (let k = 0; k < CK; k++) {
@@ -3313,14 +3381,15 @@ export function createScene(initial) {
   const matMap = new Uint8Array(N * N)
   const smallIsle = new Uint8Array(N * N) // 1 on land too small to spawn the person
   const houseMap = new Uint16Array(N * N) // 0 empty, else house id
+  const lookMap = new Uint16Array(N * N) // how the house on a cell looks there (see HOUSE_COL)
   const cloudN = new Uint8Array(NC * NC)
   const nz = new Uint8Array(256 * 256)
   // what the GPU needs of the world (gpu-world.ts). stamp changes when the world is rebuilt; dirty
   // holds row ranges (y0, y1 pairs) of the height and material maps changed since, by bombs.
   const GW = {
-    heightMap, matMap, cloudN, nz, stamp: 0, dirty: [],
+    heightMap, matMap, lookMap, cloudN, nz, stamp: 0, dirty: [],
     bloom: BLOOM, facade: FACADE, // per material: a flower drawn as a bloom; a house wall's facade
-    consts: { N, NC, CLOUD_ALT, CK, ZTOP, FLOOR_H, JET_W, JET_L, PIV_K, EPS, FOG_STEPS, M_HSTONE, M_SLAT, M_IRON, M_DOOR, M_STREAM, M_RAPID, FAC_L1, FAC_L2, FAC_L3, F_ROOF, FAC_WALK },
+    consts: { N, NC, CLOUD_ALT, CK, ZTOP, FLOOR_H, JET_W, JET_L, PIV_K, EPS, FOG_STEPS, M_HSTONE, M_IRON, M_DOOR, M_STREAM, M_RAPID, FAC_L1, FAC_L2, FAC_L3, F_ROOF, FAC_WALK, M_CHIMNEY, LOOK_SHUT, LOOK_SLAT, LOOK_ROOF, LOOK_EDGE, LOOK_IVY },
   }
   let spawnX = N / 2
   let spawnY = N / 2
@@ -3589,11 +3658,39 @@ export function createScene(initial) {
     if (minH > 90) minH = 8
     if (maxH - minH > 4 || minH > 16) return false
     const id = houses.length + 1
-    const floors = villa && rnd() < 0.5 ? 3 : 2
+    const tall = villa && rnd() < 0.5
+    // what makes this house its own comes from its own random stream, so nothing else in the world moves
+    const own = mulberry32((p.seed | 0) * 7919 + id * 104729 + 11)
+    const pick = (...odds) => { let r = own() * 100; let i = 0; while (i < odds.length - 1 && r >= odds[i]) r -= odds[i++]; return i }
+    const floors = tall || (!villa && own() < 0.3) ? 3 : 2
     const top = minH + Math.round(floors * FLOOR_H)
     const tint = (rnd() * 4) | 0
     const wall = WALLS[tint]
     const win = WINDOWED[tint]
+    const stucco = tint * 4 + pick(34, 22, 22, 22)
+    const look = stucco | (pick(42, 24, 22, 12) << 4) | (pick(34, 32, 16, 18) << 6) | (pick(34, 28, villa || floors > 2 ? 14 : 4, 24) << 8) |
+      (pick(60, 40) << 10) | (pick(60, 40) << 11)
+    const tiles = tilesOf(look)
+    const pitch = [0.42, 0.55, 0.68][pick(30, 45, 25)]
+    // creeper on about one in three: it starts from a corner or somewhere along a wall, and climbs highest there
+    const round = 2 * (ww + dd)
+    const creepers = []
+    if (own() < 0.36) {
+      const corners = [0, ww, ww + dd, 2 * ww + dd]
+      for (let n = own() < 0.35 ? 2 : 1; n > 0; n--) {
+        creepers.push({ at: own() < 0.6 ? corners[(own() * 4) | 0] : own() * round, high: 8 + own() * 7.9, wide: 3.5 + own() * 6 })
+      }
+    }
+    /** how high it grows on a wall cell, in fifteenths: along is the way round the house to it */
+    const grown = (along) => {
+      let k = 0
+      for (const c of creepers) {
+        const d = Math.abs(along - c.at)
+        const q = Math.min(d, round - d) / c.wide
+        if (q < 1) k = Math.max(k, c.high * (1 - q ** 1.6) + own() * 3 - 1)
+      }
+      return clamp(Math.round(k), 0, 15)
+    }
     // the garden first: gravel round the house, then (for a villa) a ring of garden and the balustrade
     const garden = []
     for (let dy = -yard; dy < dd + yard; dy++) {
@@ -3644,14 +3741,28 @@ export function createScene(initial) {
           if (corner) matMap[o] = M_HSTONE
           else if (onFront && along === len >> 1) matMap[o] = portal
           else matMap[o] = ((along - (len >> 1)) & 1) === 0 && along >= 2 && along <= len - 3 ? win : wall
+          lookMap[o] = look | (grown(dN === 0 ? dx : dE === 0 ? ww + dy : dS === 0 ? ww + dd + dE : 2 * ww + dd + dS) << 12)
         } else {
-          heightMap[o] = top + 1 + Math.floor((near - 1) * 0.55)
+          heightMap[o] = top + 1 + Math.floor((near - 1) * pitch)
+          lookMap[o] = tiles
           const ties = (dW === near ? 1 : 0) + (dE === near ? 1 : 0) + (dN === near ? 1 : 0) + (dS === near ? 1 : 0)
           // the slopes facing the sun (west and north) are lighter; the hips between slopes are the mid tone
           matMap[o] = ties > 1 ? 20 : dW === near || dN === near ? 22 : 21
         }
         houseMap[o] = id
       }
+    }
+    // a chimney or two on the slopes
+    let stack = null
+    for (let n = pick(18, 52, 30); n > 0; n--) {
+      const dx = 2 + ((own() * (ww - 4)) | 0)
+      const dy = 2 + ((own() * (dd - 4)) | 0)
+      const o = ((((cy + dy) & NM) << NSHIFT) | ((cx + dx) & NM))
+      if (stack && Math.abs(stack[0] - dx) + Math.abs(stack[1] - dy) < 4) continue
+      stack = [dx, dy]
+      matMap[o] = M_CHIMNEY
+      heightMap[o] += 2
+      lookMap[o] = stucco
     }
     // villas once had a bell tower at one corner; the draws for it are still made, so the gardens, the
     // houses after this one, the chapel and the museum are laid out as they were
@@ -5851,7 +5962,10 @@ export function createScene(initial) {
         if (matMap[o] < 6 || houseMap[o] || parkMap[o]) continue
         const e = Math.max(0, d - 1 + 1.3 * Math.sin(Math.atan2(f - 8, a) * 5 + 1))
         const was = floorMap[o]
-        const now = clamp(was, base - 2 - 2 * Math.floor(e / 3), base + 2 * Math.floor(e / 3))
+        // beside the hedges the grass is level with the garden before it falls away, so that from outside
+        // too they are one block high; in front it drops at once, below the balustrade
+        const drop = df === 0 ? 0 : 2
+        const now = clamp(was, base - drop - 2 * Math.floor(e / 3), base + 2 * Math.floor(e / 3))
         // the far edge of the easing fades into the hill as it was
         const to = d > VI_EASE - 4 ? was + Math.round(((now - was) * (VI_EASE - d)) / 8) * 2 : now
         floorMap[o] = Math.max(1, to)
@@ -5883,7 +5997,7 @@ export function createScene(initial) {
           }
         } else if (A === VI_A) {
           // a hedge down the sides, open beside the paved strip
-          if (f > 10) { m = M_HEDGE; h = base + 2 }
+          if (f > 10) { m = M_HEDGE; h = base + 1 }
           else m = 6
         } else if (f > 7 && f <= 9) m = M_PAVE[(a + f) & 1]
         else if (f > 9) {
@@ -8487,8 +8601,8 @@ export function createScene(initial) {
     holeR: 0, holeCx: 0, holeCy: 0, cdx: 0, cdy: 0, csx: 0, csy: 0, tW1: 0, tW2: 0, tF: 0, sx: 0, sy: 0,
     isc: 0, reach: 0, blooms: false, nShadow: 0, viewDist: 0, fogStart: 0, n: 0,
     // colours the GPU needs that are not in the material palettes
-    hazeCol: 0, cloudUnder: 0, foamCol: 0, sparkA: 0, sparkB: 0, shutterLit: 0, shutterShade: 0, winLit: 0, winOn: 0,
-    topLit, topShade, sideLit, sideShade, cloudTop, cloudSide, shadowMask, sjx, sjy, srx, sry, sfx, sfy, sic,
+    hazeCol: 0, cloudUnder: 0, foamCol: 0, sparkA: 0, sparkB: 0, winLit: 0, winOn: 0,
+    topLit, topShade, sideLit, sideShade, houseLit, houseShade, cloudTop, cloudSide, shadowMask, sjx, sjy, srx, sry, sfx, sfy, sic,
   }
   function worldFrame() {
     const f = WF
@@ -8571,8 +8685,6 @@ export function createScene(initial) {
     f.foamCol = foamCol
     f.sparkA = sparkA
     f.sparkB = sparkB
-    f.shutterLit = shutterLit
-    f.shutterShade = shutterShade
     f.winLit = winLit
     f.winOn = winOn
 
@@ -8852,6 +8964,20 @@ export function createScene(initial) {
             const fy = wy - gy - 0.5
             if (!blooms || fx * fx + fy * fy > 0.09) top = shade ? topShade[6] : topLit[6]
           }
+          // a roof in its house's own tiles, close by one here and there darker, its edge on the walls too; a
+          // chimney in its stucco
+          if (FACADE[mat] !== 0) {
+            const hc = shade ? houseShade : houseLit
+            const look = lookMap[idx]
+            if (FACADE[mat] !== F_ROOF) top = hc[LOOK_ROOF + tilesOf(look) * 3 + 1]
+            else if (mat === M_CHIMNEY) side = hc[look & 15]
+            else {
+              const i = (look & 3) * 3 + mat - 20
+              side = hc[LOOK_EDGE + i]
+              top = hc[LOOK_ROOF + i]
+              if (inv < 0.4 && hash8(idx) < 56) top = ((((top & 0xfefefefe) >>> 1) + ((side & 0xfefefefe) >>> 1)) | 0xff000000) >>> 0
+            }
+          }
         }
         if (fog > 0) {
           top = mixHaze(top, keep, fog)
@@ -8874,7 +9000,6 @@ export function createScene(initial) {
           let t = 0
           let kind = fk
           let cell = idx
-          let fm = mat
           let hW = h
           let hF = -1
           let wxp = 0
@@ -8907,7 +9032,6 @@ export function createScene(initial) {
                   t = 1 - sc
                   kind = ek
                   cell = ei
-                  fm = _m[ei]
                   hW = _h[ei]
                   hF = _h[i2]
                 }
@@ -8944,27 +9068,30 @@ export function createScene(initial) {
             const mc = S / (1 + q * vc)
             const rc = Cy - mc * (tn * vc - A) + EPS
             const fp = facPal
-            const wallC = shade ? sideShade[fm] : sideLit[fm]
-            const shutC = shade ? shutterShade : shutterLit
+            const look = lookMap[cell]
+            const hc = shade ? houseShade : houseLit
+            const wallC = hc[look & 15]
+            const shutC = hc[LOOK_SHUT + ((look >> 4) & 3)]
             fp[F_WALL] = wallC
-            fp[F_WALL_DK] = sideShade[fm]
+            fp[F_WALL_DK] = houseShade[look & 15]
             fp[F_STONE] = shade ? sideShade[M_HSTONE] : sideLit[M_HSTONE]
             fp[F_STONE_DK] = sideShade[M_HSTONE]
             fp[F_SHUTTER] = shutC
-            fp[F_SLAT] = shade ? sideShade[M_SLAT] : sideLit[M_SLAT]
+            fp[F_SLAT] = hc[LOOK_SLAT + ((look >> 4) & 3)]
             fp[F_LIT] = winLit
             fp[F_IRON] = shade ? sideShade[M_IRON] : sideLit[M_IRON]
             fp[F_DOOR] = shade ? sideShade[M_DOOR] : sideLit[M_DOOR]
             // half and half, byte by byte (as the shader does)
             fp[F_BAND] = ((((wallC & 0xfefefefe) >>> 1) + ((shutC & 0xfefefefe) >>> 1)) | 0xff000000) >>> 0
-            if (fog > 0) for (let i = 0; i < 10; i++) fp[i] = mixHaze(fp[i], keep, fog)
+            for (let i = 0; i < 5; i++) fp[F_IVY + i] = hc[LOOK_IVY + i]
+            if (fog > 0) for (let i = 0; i < NROLE; i++) fp[i] = mixHaze(fp[i], keep, fog)
             const on = winOn
             // over the wall, when this is the roof behind it: the roof's own side
             const eave = (fk & 7) === F_ROOF ? hW : 1e9
             for (let y = yR, o = yR * W + px; y < cY; y++, o += W) {
               if (_fb[o] !== 0) continue
               const z = (rc - y) / mc
-              _fb[o] = z >= eave ? side : fp[facadeAt(kind, hW - z, a, mc, cell, on, floors)]
+              _fb[o] = z >= eave ? side : fp[facadeAt(kind, hW - z, a, mc, cell, on, floors, look)]
               _zb[o] = v
             }
           } else {

@@ -243,7 +243,8 @@ Height of drawn columns is capped by `HMAX` (40). The jet’s clearance looks at
 | 25–26 | Dock plank, dock plank dark. |
 | 27 | Stucco wall, pale yellow. |
 | 28–31 | The four walls again, each with a column of shuttered windows. |
-| 32–33 | Unused: the villas' bell tower and its cap, taken out. Still in `isBuilt`. |
+| 32 | A chimney (`M_CHIMNEY`), standing on a roof in its house's stucco. |
+| 33 | Unused. Still in `isBuilt`. |
 | 34 | Cypress. |
 | 35 | Balustrade. |
 | 36 | Topiary. |
@@ -258,7 +259,7 @@ Height of drawn columns is capped by `HMAX` (40). The jet’s clearance looks at
 | 51–52 | Paving, light and dark: lakeside terraces and promenades. |
 | 53 | A house's white stone (`M_HSTONE`): the corner pilasters, and the colour of all the facade's stone. |
 | 54, 55, 59, 60 | The bay with the door (`M_PORTAL`), one in each wall colour, in the order of `WALLS`. |
-| 56–58 | Colours only, never on the map: the shutters' slats (`M_SLAT`), iron (`M_IRON`), the door (`M_DOOR`). |
+| 56–58 | Colours only, never on the map: 56 is no longer used (the slats are in `HOUSE_COL`), iron (`M_IRON`), the door (`M_DOOR`). |
 
 Trees of every kind go through `isTree(m)` and `isTrunk(m)` (built from `TREE_KINDS`), not through index ranges. Houses avoid them, yards clear them, bombs scorch them, the person walks through them (`walkFloor` reads `floorMap` under them), and docks do not pave over trunks. A new tree kind needs an entry in `TREE_KINDS` and colours in both palettes.
 
@@ -266,26 +267,37 @@ Trees of every kind go through `isTree(m)` and `isTrunk(m)` (built from `TREE_KI
 
 Water is anything `< 4`. The person and the boats treat `>= 4` as solid. `isBuilt(m)` is walls and roofs (17–22, 27–33, 53–55, 59–60): not walkable, and a bomb knocks them down to the house's floor. `WALLS[i]`, `WINDOWED[i]` and `M_PORTAL[i]` are the plain wall, the wall with a window and the door's bay of one wall colour.
 
-The palette is 64 materials wide (the GPU's palette texture, and `FACADE`, `TREE`, `BLOOM`, `GREEN`): with 61 in use, three are left.
+The palette is 64 materials wide (the GPU's palette texture, and `FACADE`, `TREE`, `BLOOM`, `GREEN`): with 63 in use, one is left (and 61 and up are drawn as water).
 
 ## Houses and bombs
 
 Villages prefer grass near water, with a cluster near the spawn coast so there is something to bomb at once. The look is a lake-shore Italian village: stucco walls in ochre, cream, salmon or pale yellow, terracotta hip roofs, green shutters, cypresses. `stampHouse` makes one of two kinds:
 
 - **Villa** (40%): 14–16 by 15–19, 2 or 3 floors, a 3-cell yard. The outer ring is a stone balustrade (35) with gaps for gates, then garden, then a gravel walk against the walls. Villas used to get a bell tower at one corner; it is gone, but `stampHouse` still makes the random draws it took, so the rest of the world is laid out as before. Most also get a formal garden on one side (see Gardens).
-- **Townhouse**: 9–11 by 10–13, 2 floors, a 2-cell yard of gravel and garden.
+- **Townhouse**: 9–11 by 10–13, 2 floors or, three times in ten, 3, a 2-cell yard of gravel and garden.
 
 `isVilla` (for the gardens) is a footprint of 180 cells or more.
 
-Wall height is `floors * FLOOR_H` (5) above the floor. The edge cells are the walls: the four corners white stone (53), the middle cell of one long side the door's bay (`M_PORTAL`, the side by the house's id), and along each side a window (28–31) every other cell, counted from the middle so the door stands where a window would, with plain wall either side of it and never a window in the cell beside a corner. The rest is plain wall (17–19, 27). The interior is a hip roof: height rises with the distance in from the edge, cells on a hip line (two sides tie) are 20, west and north faces 22 (sunny), east and south faces 21 (shaded). Gardens get 2–4 cypresses (34, 7–10 tall), 1–3 topiary domes (36), and flowers on about one cell in seven along the ring. Trees in the yard are cleared. `houseMap` stores the house id on footprint cells. `houses[]` keeps `{x, y, w, d, base, alive}`.
+Wall height is `floors * FLOOR_H` (5) above the floor. The edge cells are the walls: the four corners white stone (53), the middle cell of one long side the door's bay (`M_PORTAL`, the side by the house's id), and along each side a window (28–31) every other cell, counted from the middle so the door stands where a window would, with plain wall either side of it and never a window in the cell beside a corner. The rest is plain wall (17–19, 27). The interior is a hip roof, one of three pitches: height rises with the distance in from the edge, cells on a hip line (two sides tie) are 20, west and north faces 22 (sunny), east and south faces 21 (shaded). Gardens get 2–4 cypresses (34, 7–10 tall), 1–3 topiary domes (36), and flowers on about one cell in seven along the ring. Trees in the yard are cleared. `houseMap` stores the house id on footprint cells. `houses[]` keeps `{x, y, w, d, base, alive}`.
 
-**Facades.** A wall is one column of the height map, so its detail is painted on the face as it is drawn, after the palazzi of southern Italy. `FACADE[m]` says what a material is: 1 plain stucco, 2 stucco with a window, 3 the stone pilaster, 4 the door's bay, 5 a roof (20–22). `facadeAt(fk, dTop, a, mp, cell, on, floors)` gives a role (`F_WALL` … `F_BAND`) for a point of a face, from how far it is below the eaves (`dTop`), across the cell (`a`, 0 to 1), and how many pixels a unit is on screen (`mp`). Each renderer turns the role into a colour: `drawWorld` from `facPal`, the shader (`gpu-world.ts`, a GLSL copy of `facadeAt`) from the palette. The two must give the same roles.
+**Facades.** A wall is one column of the height map, so its detail is painted on the face as it is drawn, after the palazzi of southern Italy. `FACADE[m]` says what a material is: 1 plain stucco, 2 stucco with a window, 3 the stone pilaster, 4 the door's bay, 5 a roof (20–22). `facadeAt(fk, dTop, a, mp, cell, on, floors, look)` gives a role (`F_WALL` … `F_GLASS`) for a point of a face, from how far it is below the eaves (`dTop`), across the cell (`a`, 0 to 1), and how many pixels a unit is on screen (`mp`). Each renderer turns the role into a colour: `drawWorld` from `facPal`, the shader (`gpu-world.ts`, a GLSL copy of `facadeAt`) from the palette. The two must give the same roles.
 
 - Every house: a white stone cornice with dentils under the eaves, a stone band at the foot of each floor (the plinth on the ground floor), and windows with green slatted shutters in a white stone frame with a little cornice over them. The corners are white pilasters with joints.
 - The door's bay is the house's own stucco: an arched door in a stone surround, and over it the only balcony, iron on a stone slab, on the floor above the ground.
 - Every floor is the house's own stucco, the ground floor too, and the pilasters are the same all the way up.
 - How many floors a house has is read from the ground in front of the wall: the wall's height over the cell the ray came from (`floors`).
 - The detail comes in with `mp`, so far off a wall neither shimmers nor breaks into stripes. Under `FAC_L1` (2.5) a floor shows only its stone and a band where the windows are (`F_BAND`, the wall and the shutters half and half); from `FAC_L1` the windows' shape, the cornice and the bands; from `FAC_L2` (7) the frames, the little cornices, the door's arch and the joints; from `FAC_L3` (14) the slats and the balcony's bars.
+
+**Each house its own.** After the lakeside houses of Bellagio, no two are quite alike. `stampHouse` draws a house's look from its own random stream (`own`), never from the world's, so nothing else moves when this changes. It is kept for every cell of the house in `lookMap` (16 bits; the shader's `uLook`), and its colours are in `HOUSE_COL` (the palette texture's rows 6 and 7, lit and shaded). For a wall cell:
+
+- bits 0–3 the stucco: sixteen colours, four for each of the wall materials (17–19, 27), which no longer give the colour themselves
+- bits 4–5 the shutters: green, dark green, brown, grey-blue
+- bits 6–7 the windows: closed shutters, open ones with the glass between (one in four or so still closed), arched, open under a pediment
+- bits 8–9 what is under them: nothing, iron balconies on the first floor, on every upper floor, boxes of geraniums. The balcony over the door is always there.
+- bit 10 corners of alternate blocks in place of pilasters, bit 11 a ground floor laid in courses
+- bits 12–15 how high creeper grows on that cell, in fifteenths of the wall
+
+Creeper, with bindweed flowers in it, grows on about one house in three. It climbs highest from one or two places along the walls, often a corner, and goes round corners, as it is measured along the way round the house (`grown`). It covers the stone and stucco but never a window or the door. The roof's tiles (four kinds) follow from the walls' bits (`tilesOf`), since the edge of the roof is the top of the wall cells. Close by, a tile cell here and there is darker. Most houses have a chimney or two. It is the 1920s: nothing modern goes on the roofs, no aerials or skylights.
 
 Where the ray met the wall: both renderers walk back from the cell a step landed on, towards where the ray was at the step before, cell by cell (up to `FAC_WALK`, 12), to the last cell that is part of the house (`FACADE` not 0). When that is a wall, the ray came in through it, across the line it crossed, and that is the face drawn: its kind, its colour, `a` where the ray crossed, and the heights measured at that depth, so the bands line up from one column of pixels to the next. Mostly it is the cell the step landed on. But up close, at a joint, the ray can run from one wall cell into the next between two steps, and far off a step can jump over the wall onto the roof; without the walk the joints show slivers of side faces and, far off, the roof's sides run down to the ground in stripes. When the step landed on the roof, the facade shows up to the eaves and the roof's own side above them. At night some windows are lit (see "Day and night").
 
@@ -383,7 +395,7 @@ It is built in pieces of a few milliseconds from 4 seconds after the start (`bui
 
 ### The loggia villa
 
-One on the map (`placeVilla`), on the slope above the lake between the library and the houses north of it: `VI_AT`, a cell pointed at in the developer view, or the nearest place that will do if the seed is another. Its front is to the nearest water. The hill is made level for it (`VI_EASE`): cut back behind, made up in front, and eased into the slope all round, bare rock that is cut away turning to grass. The house (`villaAt`) is two storeys in fresh apricot paint with three open arches below and three on columns above, and a bindweed in flower (`viCreeper`) up one corner, along the string course and over parts of a side and the back. Before it a paved strip, then a parterre of box round a fountain, and a balustrade with urns over the lake. No path leads to it. Like the other monuments it cannot be bombed.
+One on the map (`placeVilla`), on the slope above the lake between the library and the houses north of it: `VI_AT`, a cell pointed at in the developer view, or the nearest place that will do if the seed is another. Its front is to the nearest water. The hill is made level for it (`VI_EASE`): cut back behind, made up in front, and eased into the slope all round, bare rock that is cut away turning to grass. The house (`villaAt`) is two storeys in fresh apricot paint with three open arches below and three on columns above, and a bindweed in flower (`viCreeper`) up one corner, along the string course and over parts of a side and the back. Before it a paved strip, then a parterre of box round a fountain, and a balustrade with urns over the lake. The hedge down each side is one block high, from outside too: the grass beyond it is level with the garden for a few cells before the hill falls away. No path leads to it. Like the other monuments it cannot be bombed.
 
 Walking in under the arches (`atVillaDoor`) takes the man up to the salon: `roomNow` is `villaRoom` and `scene.indoorsAt` is `'villa'`. The door behind him leads out again, on to the paved strip (`leaveVilla`). The page shows no hint and no buttons inside, but for the gramophone's.
 

@@ -47,7 +47,12 @@ precision highp sampler2D;
 #define NC ${K.NC}
 #define FLOOR_H ${K.FLOOR_H}.0
 #define M_HSTONE ${K.M_HSTONE}
-#define M_SLAT ${K.M_SLAT}
+#define M_CHIMNEY ${K.M_CHIMNEY}
+#define LOOK_SHUT ${K.LOOK_SHUT}
+#define LOOK_SLAT ${K.LOOK_SLAT}
+#define LOOK_ROOF ${K.LOOK_ROOF}
+#define LOOK_EDGE ${K.LOOK_EDGE}
+#define LOOK_IVY ${K.LOOK_IVY}
 #define M_IRON ${K.M_IRON}
 #define M_DOOR ${K.M_DOOR}
 #define M_STREAM ${K.M_STREAM}
@@ -69,7 +74,8 @@ uniform usampler2D uMat;     // material of every map cell
 uniform usampler2D uCloud;   // cloud map: rank << 4 | thickness
 uniform usampler2D uNoise;   // 256 x 256 noise for foam and sparkle
 uniform usampler2D uMask;    // the plane's shadow outline
-uniform usampler2D uPal;     // rows: top lit, top shaded, side lit, side shaded, flags, other colours
+uniform usampler2D uPal;     // rows: top lit, top shaded, side lit, side shaded, flags, other colours, houses lit, houses shaded
+uniform usampler2D uLook;    // how the house on a map cell looks there (lookMap in scene.ts)
 uniform sampler2D uSteps;    // the depth of every step, 64 to a row
 uniform usampler2D uHBlock;  // the tallest column in each 16 x 16 block of the map
 uniform usampler2D uCBlock;  // the lowest cloud rank in each 16 x 16 block of the cloud map (255: none)
@@ -129,8 +135,8 @@ uint hash8(uint o) {
 
 // facadeAt in scene.ts, the same rules: what a house wall shows at a point of its face, as a role
 // 0 wall · 1 wall in shadow · 2 stone · 3 stone in shadow · 4 shutter · 5 slat · 6 lit window · 7 iron · 8 door
-// · 9 far off, the wall and the shutters together
-int facadeAt(int fk, float dTop, float a, float mp, uint cell, uint on, int floors) {
+// · 9 far off, the wall and the shutters together · 10 creeper · 11 creeper in shadow · 12 its flowers · 13 geraniums · 14 glass
+int wallAt(int fk, float dTop, float a, float mp, uint cell, uint on, int floors, int look) {
   int kind = fk & 7;
   float da = abs(a - 0.5);
   int fl = max(0, int(floor(dTop / FLOOR_H)));
@@ -157,22 +163,48 @@ int facadeAt(int fk, float dTop, float a, float mp, uint cell, uint on, int floo
     if (l2 && da < 0.45 && r >= top - 0.2) return 2;
   }
   if (r > FLOOR_H - 0.28) return 2;
+  if (kind == 3 && ((look >> 10) & 1) == 1 && (int(floor(dTop / 0.8)) & 1) == 1) return 0;
   if (kind == 3) return l2 && fract(dTop / 0.8) < 0.08 ? 3 : 2;
   if (windowed) {
-    if (kind == 4 && fl == floors - 2) {
+    int style = (look >> 6) & 3;
+    int under = (look >> 8) & 3;
+    if ((kind == 4 || under == 1) ? fl == floors - 2 : (under == 2 && !ground)) {
       if (r >= 3.2 && r < 3.95 && da < 0.47) {
         if (!l3 || r < 3.3 || fract(a * 9.0) < 0.4) return 7;
       } else if (r >= 3.95 && r < 4.15 && da < 0.5) return 2;
       else if (l2 && r >= 4.15 && r < 4.4 && da < 0.45) return dk;
     }
-    if (da < 0.4 && r >= 1.4 && r < 3.95) {
+    if (l2 && under == 3 && kind == 2 && !ground && da < 0.42 && r >= 3.65 && r < 4.05) {
+      return hash8(cell * 16u + uint(floor(a * 9.0))) < 120u ? 13 : 10;
+    }
+    float head = style == 2 && l2 ? 1.4 + 0.5 * (1.0 - sqrt(max(0.0, 1.0 - (da / 0.4) * (da / 0.4)))) : 1.4;
+    if (da < 0.4 && r >= head && r < 3.95) {
+      if ((style & 1) == 1 && hash8(cell * 8u + uint(fl) + 5u) >= 60u) {
+        if (da < 0.2) return l3 && (da < 0.02 || abs(r - 2.5) < 0.05) ? 2 : lit ? 6 : 14;
+        return l3 && (da < 0.225 || fract(r * 5.0) < 0.3) ? 5 : 4;
+      }
       if (lit) return l3 && da < 0.02 ? 5 : 6;
       return l3 && (da < 0.02 || fract(r * 5.0) < 0.3) ? 5 : 4;
     }
     if (l2 && da < 0.47 && r >= 1.25 && r < 4.1) return 2;
-    if (l2 && da < 0.5 && r >= 0.95 && r < 1.25) return 2;
+    if (l2 && style == 3 ? r >= 0.72 && r < 1.25 && da < (r - 0.66) * 0.85 : l2 && r >= 0.95 && r < 1.25) return 2;
   }
+  if (l2 && ground && ((look >> 11) & 1) == 1 && fract(r / 0.62) < 0.13) return 1;
   return 0;
+}
+int facadeAt(int fk, float dTop, float a, float mp, uint cell, uint on, int floors, int look) {
+  int role = wallAt(fk, dTop, a, mp, cell, on, floors, look);
+  int grown = look >> 12;
+  if (grown == 0 || role == 6 || (role >= 7 && role < 9) || role > 11) return role;
+  float up = float(floors) * FLOOR_H - dTop;
+  float reach = (float(grown) / 15.0) * float(floors) * FLOOR_H;
+  if (mp < FAC_L1) return up < reach ? 10 : role;
+  if (role == 4 || role == 5 || dTop < 0.5) return role;
+  int leaf = int(hash8(cell * 128u + uint(int(floor(up * 3.0)) & 31) * 4u + uint(floor(a * 4.0))));
+  if (up > reach + float(leaf - 128) / 90.0) return role;
+  if (up > reach * 0.7 && (leaf & 7) == 0) return role;
+  if (mp >= FAC_L2 && leaf > 238) return 12;
+  return (leaf & 3) == 3 ? 11 : 10;
 }
 
 // the depth at which the line t0 + t1·v leaves [lo, hi] (r1 is 1 / t1, or 0 when t1 is 0)
@@ -494,8 +526,22 @@ void main() {
             if (uBlooms == 0 || fx * fx + fy * fy > 0.09) topC = pal(shade ? 1 : 0, 6);
           }
         }
-        uint col = wall ? sideC : topC;
         int fk = int((pal(4, m) >> 2) & 15u);
+        // a roof in its house's own tiles, close by one here and there darker, its edge on the walls
+        // too; a chimney in its stucco
+        if (fk != 0) {
+          int look = int(texelFetch(uLook, ivec2(gx & NMASK, gy & NMASK), 0).r);
+          int row = shade ? 7 : 6;
+          if (fk != F_ROOF) topC = pal(row, LOOK_ROOF + ((look + (look >> 4)) & 3) * 3 + 1);
+          else if (m == M_CHIMNEY) sideC = pal(row, look & 15);
+          else {
+            int i = (look & 3) * 3 + m - 20;
+            sideC = pal(row, LOOK_EDGE + i);
+            topC = pal(row, LOOK_ROOF + i);
+            if ((1.0 + uQ * v) / uScale < 0.4 && hash8((uint(gy & NMASK) << NSHIFT) | uint(gx & NMASK)) < 56u) topC = (((topC & 0xfefefefeu) >> 1) + ((sideC & 0xfefefefeu) >> 1)) | 0xff000000u;
+          }
+        }
+        uint col = wall ? sideC : topC;
         if (wall && fk != 0) {
           // a house: its facade painted on (facadeAt). First where the ray came into the house: walk back
           // from this cell towards where the ray was at the step before, cell by cell, to the last one that
@@ -515,13 +561,11 @@ void main() {
           bool xEdge = true;
           float t = 0.0;
           int kind = fk;
-          int fm = m;
           int cx = gx;
           int cy = gy;
           float hW = h;
           float hF = -1.0;
           int ek = fk;
-          int em = m;
           int ex = gx;
           int ey = gy;
           for (int n = 0; n < FAC_WALK; n++) {
@@ -538,7 +582,6 @@ void main() {
                 xEdge = isX;
                 t = 1.0 - sc;
                 kind = ek;
-                fm = em;
                 cx = ex;
                 cy = ey;
                 hW = float(texelFetch(uHeight, ivec2(ex & NMASK, ey & NMASK), 0).r);
@@ -547,7 +590,6 @@ void main() {
               break;
             }
             ek = k2;
-            em = m2;
             ex = uB.x + ix;
             ey = uB.y + iy;
           }
@@ -568,20 +610,23 @@ void main() {
             // over the wall, when this is the roof behind it: the roof's own side
             if ((fk & 7) != F_ROOF || z < hW) {
               uint cell = (uint(cy & NMASK) << NSHIFT) | uint(cx & NMASK);
-              int role = facadeAt(kind, hW - z, a, mc, cell, pal(5, 23), floors);
+              int look = int(texelFetch(uLook, ivec2(cx & NMASK, cy & NMASK), 0).r);
+              int role = facadeAt(kind, hW - z, a, mc, cell, pal(5, 23), floors, look);
               int lit = shade ? 3 : 2;
-              uint wallC = pal(lit, fm);
-              uint shutC = shade ? pal(5, 21) : pal(5, 20);
+              int row = shade ? 7 : 6;
+              uint wallC = pal(row, look & 15);
+              uint shutC = pal(row, LOOK_SHUT + ((look >> 4) & 3));
               if (role == 0) col = wallC;
-              else if (role == 1) col = pal(3, fm);
+              else if (role == 1) col = pal(7, look & 15);
               else if (role == 2) col = pal(lit, M_HSTONE);
               else if (role == 3) col = pal(3, M_HSTONE);
               else if (role == 4) col = shutC;
-              else if (role == 5) col = pal(lit, M_SLAT);
+              else if (role == 5) col = pal(row, LOOK_SLAT + ((look >> 4) & 3));
               else if (role == 6) col = pal(5, 22);
               else if (role == 7) col = pal(lit, M_IRON);
               else if (role == 8) col = pal(lit, M_DOOR);
               else if (role == 9) col = (((wallC & 0xfefefefeu) >> 1) + ((shutC & 0xfefefefeu) >> 1)) | 0xff000000u;
+              else col = pal(row, LOOK_IVY + role - 10);
             }
           }
         }
@@ -630,7 +675,7 @@ export function createGpuWorld() {
   let progBand = null
   let UB = {}
   let vao = null
-  let tHeight, tMat, tCloud, tNoise, tMask, tPal, tSteps, tHBlock, tCBlock, tStepAt
+  let tHeight, tMat, tLook, tCloud, tNoise, tMask, tPal, tSteps, tHBlock, tCBlock, tStepAt
   const STEP_AT = 128 * 64
   const stepAt = new Uint16Array(STEP_AT)
   const hBlock = new Uint8Array(128 * 128)
@@ -648,7 +693,7 @@ export function createGpuWorld() {
   let stamp = -1
   let hMax = 0
   const steps = new Float32Array(64 * 64)
-  const palData = new Uint32Array(64 * 6)
+  const palData = new Uint32Array(64 * 8)
   let fbBytes = new Uint8Array(0)
   let zBytes = new Uint8Array(0)
 
@@ -663,10 +708,11 @@ export function createGpuWorld() {
     return sh
   }
 
-  // textures are made and filled on a spare unit, so the shaders' units 0–11 keep their textures
+  // textures are made and filled on a spare unit, so the shaders' units 0–12 keep their textures
   const SPARE = 15
   const BAND_UNIT = 10
   const PREV_UNIT = 11
+  const LOOK_UNIT = 12
   function texture(internal, w, h) {
     gl.activeTexture(gl.TEXTURE0 + SPARE)
     const t = gl.createTexture()
@@ -724,10 +770,11 @@ export function createGpuWorld() {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     tHeight = texture(gl.R8UI, K.N, K.N)
     tMat = texture(gl.R8UI, K.N, K.N)
+    tLook = texture(gl.R16UI, K.N, K.N)
     tCloud = texture(gl.R8UI, K.NC, K.NC)
     tNoise = texture(gl.R8UI, 256, 256)
     tMask = texture(gl.R8UI, K.JET_W, K.JET_L)
-    tPal = texture(gl.R32UI, 64, 6)
+    tPal = texture(gl.R32UI, 64, 8)
     tSteps = texture(gl.R32F, 64, 64)
     tHBlock = texture(gl.R8UI, 128, 128)
     tCBlock = texture(gl.R8UI, 64, 64)
@@ -748,6 +795,9 @@ export function createGpuWorld() {
     }
     gl.useProgram(prog)
     gl.uniform1i(U.uBand, BAND_UNIT)
+    gl.activeTexture(gl.TEXTURE0 + LOOK_UNIT)
+    gl.bindTexture(gl.TEXTURE_2D, tLook)
+    gl.uniform1i(U.uLook, LOOK_UNIT)
     gl.useProgram(progBand)
     gl.uniform1i(UB.uPrev, PREV_UNIT)
     gl.activeTexture(gl.TEXTURE0 + SPARE)
@@ -799,6 +849,9 @@ export function createGpuWorld() {
       stamp = G.stamp
       upload8(tHeight, 0, 0, K.N, K.N, G.heightMap)
       upload8(tMat, 0, 0, K.N, K.N, G.matMap)
+      gl.activeTexture(gl.TEXTURE0 + SPARE)
+      gl.bindTexture(gl.TEXTURE_2D, tLook)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, K.N, K.N, gl.RED_INTEGER, gl.UNSIGNED_SHORT, G.lookMap)
       upload8(tCloud, 0, 0, K.NC, K.NC, G.cloudN)
       upload8(tNoise, 0, 0, 256, 256, G.nz)
       hMax = 0
@@ -866,6 +919,10 @@ export function createGpuWorld() {
       palData[192 + i] = f.sideShade[i] || 0
       palData[256 + i] = (G.bloom[i] ? 1 : 0) | (G.facade[i] << 2)
     }
+    for (let i = 0; i < f.houseLit.length; i++) {
+      palData[384 + i] = f.houseLit[i]
+      palData[448 + i] = f.houseShade[i]
+    }
     for (let i = 0; i < 8; i++) {
       palData[320 + i] = f.cloudTop[i] || 0
       palData[328 + i] = f.cloudSide[i] || 0
@@ -874,13 +931,11 @@ export function createGpuWorld() {
     palData[337] = f.foamCol
     palData[338] = f.sparkA
     palData[339] = f.sparkB
-    palData[340] = f.shutterLit
-    palData[341] = f.shutterShade
     palData[342] = f.winLit
     palData[343] = f.winOn
     gl.activeTexture(gl.TEXTURE0 + SPARE)
     gl.bindTexture(gl.TEXTURE_2D, tPal)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 6, gl.RED_INTEGER, gl.UNSIGNED_INT, palData)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 8, gl.RED_INTEGER, gl.UNSIGNED_INT, palData)
     upload8(tMask, 0, 0, K.JET_W, K.JET_L, f.shadowMask)
     const n = f.n
     for (let i = 0; i <= n; i++) steps[i] = stepV[i]
