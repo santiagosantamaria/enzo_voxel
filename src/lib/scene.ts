@@ -633,6 +633,8 @@ const YACHT_COL = [
   // petals, lemons, clipped box; the cast iron of the street lamps (these darken at night with the ground, as the boats' and the urns' colours do not)
   [150, 116, 206], [92, 82, 190], [142, 160, 116], [104, 128, 88], [122, 104, 84], [242, 240, 232],
   [246, 210, 64], [104, 166, 72], [74, 70, 70],
+  // the geese: their orange bills and feet, the brown of the two dark ones and its paler feathers
+  [238, 138, 58], [106, 90, 78], [164, 150, 134],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -695,8 +697,11 @@ const YM_PETAL = 76
 const YM_LEMON = 77
 const YM_BOX = 78
 const YM_CAST = 79
-const YM_GLASS = 80
-const YM_LAMP = 81
+const YM_GOOSE_BILL = 80
+const YM_GOOSE_BROWN = 81
+const YM_GOOSE_PALE = 82
+const YM_GLASS = 83
+const YM_LAMP = 84
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -3207,6 +3212,90 @@ const GULL = propModel((box) => {
   box(0.25, 2.25, -0.5, 0.25, 0, 0.25, (i) => (i > 5 ? YM_WING_TIP : YM_GULL_WING), 2)
 }, GULL_G)
 
+// The geese of the pond at the stream's mouth: about 2.7 tall with the neck up. Like the plants each is a
+// function of a point, made once in every pose it takes: four of the walk, the neck up, on its way down and
+// down to the grass, sat on the ground, swimming, neck up and bill to the water (these two cut off at the
+// waterline), and reared up with the wings open, to beat them. White, or with a brown head, neck and back.
+const GOOSE_G = 0.15
+const GO_WALK = 0
+const GO_STAND = 4
+const GO_BOW = 5
+const GO_GRAZE = 6
+const GO_REST = 7
+const GO_SWIM = 8
+const GO_DABBLE = 9
+const GO_WING = 10 // reared up with the wings open: raised, level, lowered
+const GOOSE_WINGS = [0.85, 0.2, -0.4] // how far up they are held, in radians
+const GOOSE_REAR = 0.5 // how far it rears up
+// the head for each way of holding the neck, forward and up from the middle of the body, the bend of the
+// neck on the way there, and which way the bill points
+const GOOSE_NECKS = {
+  up: [1.0, 1.42, 1.12, 0.6, 1, -0.08],
+  bow: [1.62, 0.5, 1.35, 0.75, 0.85, -0.5],
+  graze: [1.55, -0.82, 1.6, 0.35, 0.55, -0.83],
+  rest: [0.72, 0.92, 1.05, 0.5, 1, -0.1],
+  dabble: [1.6, 0.02, 1.5, 0.75, 0.6, -0.8],
+}
+function gooseModel(pose, dark) {
+  const swims = pose === GO_SWIM || pose === GO_DABBLE
+  const wings = pose >= GO_WING
+  const mid = swims ? 0.32 : pose === GO_REST ? 0.5 : wings ? 1.3 : 1.15 // the middle of the body, over what it stands on
+  const [hf, hz, bf, bz, df, dz] = GOOSE_NECKS[pose === GO_BOW ? 'bow' : pose === GO_GRAZE ? 'graze' : pose === GO_REST ? 'rest' : pose === GO_DABBLE ? 'dabble' : 'up']
+  const cr = wings ? Math.cos(GOOSE_REAR) : 1
+  const sr = wings ? Math.sin(GOOSE_REAR) : 0
+  const lift = wings ? GOOSE_WINGS[pose - GO_WING] : 0
+  const at = (a, f0, z0) => {
+    // in the goose's own frame, which leans back when it rears up
+    const f = f0 * cr + (z0 - mid) * sr
+    const z = (z0 - mid) * cr - f0 * sr
+    const A = Math.abs(a)
+    // an open wing: a thin blade out from the shoulder, narrower to the tip, long feathers along the back edge
+    if (wings && A > 0.3) {
+      const out = (A - 0.3) * Math.cos(lift) + (z - 0.25) * Math.sin(lift)
+      const up = (z - 0.25) * Math.cos(lift) - (A - 0.3) * Math.sin(lift)
+      const back = -0.8 + out * 0.14
+      if (out > 0 && out < 2.1 && Math.abs(up) < 0.1 && f < 0.42 - out * out * 0.07 && f > back) {
+        const long = f < back + 0.42 || out > 1.75
+        return dark ? (f < back + 0.16 ? YM_PETAL : long ? YM_GOOSE_PALE : YM_GOOSE_BROWN) : long ? YM_TRAV : YM_PETAL
+      }
+    }
+    // the bill and the head
+    const uf = df * cr + dz * sr // the bill held level all the same
+    const uz = dz * cr - df * sr
+    const u = (f - hf) * uf + (z - hz) * uz
+    const v = Math.abs((z - hz) * uf - (f - hf) * uz)
+    if (u > 0.2 && u < 0.62 && A < 0.13 && v < 0.12) return YM_GOOSE_BILL
+    if (Math.hypot(a * 1.15, u * 0.85, v) < 0.27) return A > 0.12 && u > 0.02 && u < 0.17 && v < 0.08 ? YM_IRON : dark ? YM_GOOSE_BROWN : YM_PETAL
+    // the neck, a bent line from the breast
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10
+      const nf = 0.7 * (1 - t) * (1 - t) + 2 * bf * t * (1 - t) + hf * t * t
+      const nz = 0.15 * (1 - t) * (1 - t) + 2 * bz * t * (1 - t) + hz * t * t
+      if (Math.hypot(a, f - nf, z - nz) < 0.3 - 0.13 * Math.min(1, t * 1.6)) return dark && t > 0.35 ? YM_GOOSE_BROWN : YM_PETAL
+    }
+    // the body, fuller at the breast, and the tail turned up behind
+    const rise = f < -0.4 ? (-0.4 - f) * 0.35 : 0
+    const w = 0.56 - (f < 0 ? f * f * 0.16 : 0)
+    if ((f / 1.15) ** 2 + (a / w) ** 2 + ((z - rise) / 0.52) ** 2 < 1 || (f > -1.55 && f < -0.8 && A < 0.2 && Math.abs(z - rise + 0.04) < 0.12)) {
+      const wing = z - rise > -0.12 && f < 0.42 && f > -1.05
+      if (!wing) return YM_PETAL
+      const edge = z - rise < 0.06 || (A > 0.3 && f < -0.55) // the folded wing's long feathers
+      return dark ? (edge ? YM_GOOSE_PALE : YM_GOOSE_BROWN) : edge ? YM_TRAV : YM_PETAL
+    }
+    // the legs, one before the other as it walks
+    if (swims || pose === GO_REST || z0 > 0.8) return 0
+    const side = a > 0 ? 1 : -1
+    const swing = pose < GO_STAND ? Math.sin((pose * Math.PI) / 2) * side : 0
+    const step = pose < GO_STAND && Math.cos((pose * Math.PI) / 2) * side > 0.5 ? 0.18 : 0
+    const lf = swing * 0.3 * (1 - z0 / 0.8)
+    if (z0 < step) return 0
+    if (Math.abs(A - 0.23) < 0.09 && Math.abs(f0 - lf) < 0.09) return YM_GOOSE_BILL
+    return z0 < step + 0.15 && Math.abs(A - 0.23) < 0.17 && f0 - lf > -0.1 && f0 - lf < 0.38 ? YM_GOOSE_BILL : 0
+  }
+  return monumentBuilder({ side: wings ? 2.55 : 0.75, back: 1.65, fore: 2.25, top: wings ? 3.6 : 3.1, at }, GOOSE_G).step(Infinity)
+}
+const GEESE = [false, true].map((dark) => Array.from({ length: GO_WING + 3 }, (_, pose) => gooseModel(pose, dark)))
+
 function makeJet(x, y, z, yaw) {
   return {
     x, y, z, yaw, yawRate: 0, roll: 0, pitch: 0, stunt: -1, stuntDir: 1, stuntDelay: 0, vx: 0, vy: 0,
@@ -3413,7 +3502,7 @@ export function createScene(initial) {
     for (let k = 0; k < NYM; k++) {
       const pale = k === YM_SAIL || k === 12 || k === 7 || k === YM_HULL
       // the chapel, the temple, the museum, the church, the library and the fountain take the light as the ground does, a little less, so they stand out from it
-      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_CAST)
+      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_GOOSE_PALE)
       let c = stone ? gradeT(YACHT_COL[k], 0.8, 0.85) : gradeT(YACHT_COL[k], 0.42, pale ? 0.22 : 0.32)
       // the fountains are lit from under the water at night
       if (k === YM_SPRAY) c = toward(c, [196, 232, 255], lampK * 0.8)
@@ -3493,6 +3582,13 @@ export function createScene(initial) {
   // gulls fly set paths, worked out from the time each frame: each circles an anchor (ax, ay) at
   // height az, at radius r with angular speed w and phase ph.
   const birds = []
+  // the geese: { x, y, z, yaw, dark, act, t, tx, ty, pace, stride, bow, damp }. act is what each is doing (GA_…) for t
+  // more seconds. The flock shares where it is about, one of the shore places near the stream's mouth, and
+  // whether it is on the land or on the water.
+  const geese = []
+  let streamMouth = null // where the stream runs into the sea, if there is one
+  let gooseRnd = mulberry32(1)
+  const flock = { shores: [], x: 0, y: 0, wet: false, t: 0 }
   // what a cell is part of, so one layout never runs over another:
   // 1 a house and its yard · 2 a villa garden · 3 a lakeside terrace, promenade, path or the chapel's
   // garden, the temple's lawn, the museum's grounds, the church's square, the library's court and the fountain's garden · 4 a
@@ -3660,6 +3756,7 @@ export function createScene(initial) {
     placeBoats(rnd)
     placeLife(rnd)
     placeBirds(mulberry32((p.seed | 0) * 4513 + 29)) // its own random stream, so the clouds stay put
+    placeGeese(mulberry32((p.seed | 0) * 6007 + 41)) // and so have these
     GW.stamp++
     GW.dirty.length = 0
     worldLog.info('built', {
@@ -5736,6 +5833,7 @@ export function createScene(initial) {
   const STREAM_TO = [1260, 151]
   const STREAM_FALL = 2 // how much deeper than the ground the pool under the falls is carved
   function placeStream() {
+    streamMouth = null
     const [x0, y0] = STREAM_FROM
     const [x1, y1] = STREAM_TO
     const len = Math.hypot(x1 - x0, y1 - y0)
@@ -5876,6 +5974,7 @@ export function createScene(initial) {
         }
       }
     }
+    if (cells > 0) streamMouth = STREAM_TO
     worldLog.info('stream', { from: STREAM_FROM, to: STREAM_TO, cells, rocks, falls: fall >= 0 ? [Math.round(px[fall]), Math.round(py[fall]), level[Math.max(0, fall - 1)] - level[fall]] : null })
   }
 
@@ -6500,6 +6599,222 @@ export function createScene(initial) {
   }
 
   // Gulls, few on the whole map: 8 colonies of 2–4 over the water by a shore, the first near the start.
+  // The geese of the pond: a flock of seven by the mouth of the stream, on the maps that have one. They graze,
+  // stand, rest and stroll on the grass and the sand, and every so often go in for a swim together, one after
+  // another, then come out again, perhaps a little further along. They keep out of the man's way, and a bomb
+  // sends them into the water.
+  const GOOSE_N = 7
+  const GOOSE_RANGE = 30 // how far from the stream's mouth their shore goes
+  const GOOSE_ROAM = 9 // and how far from their place on it they stray
+  const GA_STAND = 0
+  const GA_GRAZE = 1 // on the water, dabbling
+  const GA_REST = 2
+  const GA_GO = 3
+  const GA_FLAP = 4 // up on its feet with the wings open, beating them
+  const FLAP_T = 2.6 // how long, in seconds
+  const FLAP_ODDS = 0.02 // how often a goose that stops on the land does it …
+  const SHAKE_ODDS = 0.16 // … and one just out of the water
+  /** what a goose finds at (x, y): 0 no place for it, 1 land, 2 water */
+  function gooseGround(x, y) {
+    const o = (((y | 0) & NM) << NSHIFT) | ((x | 0) & NM)
+    const m = matMap[o]
+    if (m < 4 || ((m === M_STREAM || m === M_RAPID) && floorMap[o] <= 1)) return 2 // the last of the stream too
+    if (houseMap[o] || parkMap[o] || floorMap[o] > 4) return 0
+    return (m >= 4 && m <= 8) || m === 48 || m === 49 ? 1 : 0
+  }
+  function placeGeese(rnd) {
+    geese.length = 0
+    flock.shores.length = 0
+    gooseRnd = rnd
+    if (!streamMouth) return
+    const [mx, my] = streamMouth
+    // the places they may be about: sand at the water's edge with room on both sides of it
+    for (let dy = -GOOSE_RANGE; dy <= GOOSE_RANGE; dy += 2) {
+      for (let dx = -GOOSE_RANGE; dx <= GOOSE_RANGE; dx += 2) {
+        if (dx * dx + dy * dy > GOOSE_RANGE * GOOSE_RANGE || gooseGround(mx + dx, my + dy) !== 1) continue
+        let wet = 0
+        let dry = 0
+        let edge = false
+        for (let k = 0; k < 32; k++) {
+          const r = 2 + (k >> 3) * 2
+          const g = gooseGround(mx + dx + Math.cos((k * Math.PI) / 4) * r, my + dy + Math.sin((k * Math.PI) / 4) * r)
+          if (g === 2) { wet++; if (r === 2) edge = true }
+          if (g === 1) dry++
+        }
+        if (edge && wet >= 9 && dry >= 9) flock.shores.push([mx + dx, my + dy])
+      }
+    }
+    if (!flock.shores.length) return
+    flock.shores.sort((a, b) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my))
+    ;[flock.x, flock.y] = flock.shores[0]
+    flock.wet = false
+    flock.t = 25 + rnd() * 20
+    for (let i = 0; i < GOOSE_N; i++) {
+      const at = gooseSpot(1, flock.x, flock.y, GOOSE_ROAM)
+      if (!at) continue
+      geese.push({
+        x: at[0], y: at[1], z: heightMap[((at[1] | 0) << NSHIFT) | (at[0] | 0)], yaw: rnd() * 6.28, dark: i === 2 || i === 5,
+        act: GA_GRAZE, t: 1 + rnd() * 6, tx: at[0], ty: at[1], pace: 1, stride: rnd() * 4, bow: 0, damp: false,
+      })
+    }
+    worldLog.info('geese', { n: geese.length, at: [flock.x, flock.y], shores: flock.shores.length })
+  }
+  /** a spot of the ground asked for (1 land, 2 water) within r of (x, y), clear of its edge; null if there is none */
+  function gooseSpot(ground, x, y, r) {
+    for (let i = 0; i < 24; i++) {
+      const th = gooseRnd() * Math.PI * 2
+      const d = Math.sqrt(gooseRnd()) * r
+      const px = wrapPos(x + Math.cos(th) * d)
+      const py = wrapPos(y + Math.sin(th) * d)
+      if (gooseGround(px, py) !== ground || gooseGround(px + 1, py) !== ground || gooseGround(px - 1, py) !== ground || gooseGround(px, py + 1) !== ground || gooseGround(px, py - 1) !== ground) continue
+      if (geese.some((g) => Math.abs(g.tx - px) + Math.abs(g.ty - py) < 2.4)) continue
+      return [px, py]
+    }
+    return null
+  }
+  function gooseGo(g, to, pace) {
+    if (!to) { g.act = GA_STAND; g.t = 1 + gooseRnd() * 2; return }
+    g.tx = to[0]
+    g.ty = to[1]
+    g.act = GA_GO
+    g.pace = pace
+    g.t = 30
+  }
+  /** a bang at (x, y): the geese within r of it make for the water */
+  function scareGeese(x, y, r) {
+    if (!geese.length || Math.hypot(wrapDelta(x, flock.x), wrapDelta(y, flock.y)) > r + GOOSE_ROAM) return
+    flock.wet = true
+    flock.t = 25 + gooseRnd() * 15
+    for (const g of geese) gooseGo(g, gooseSpot(2, flock.x, flock.y, GOOSE_ROAM + 3), 2.6)
+  }
+  function stepGeese(dt) {
+    if (!geese.length) return
+    flock.t -= dt
+    if (flock.t <= 0) {
+      // in, or out again; coming out it may be at another place along the shore
+      flock.wet = !flock.wet
+      flock.t = flock.wet ? 35 + gooseRnd() * 30 : 45 + gooseRnd() * 40
+      if (!flock.wet) {
+        const near = flock.shores.filter(([x, y]) => Math.hypot(x - flock.x, y - flock.y) < 18)
+        ;[flock.x, flock.y] = near[(gooseRnd() * near.length) | 0]
+      }
+      // not all at once: each when it has done what it was doing
+      geese.forEach((g, i) => { if (g.act !== GA_GO) g.t = Math.min(g.t, 0.5 + i * 1.3 + gooseRnd() * 2) })
+    }
+    const manNear = onFoot && !indoors
+    for (const g of geese) {
+      const ground = flock.wet ? 2 : 1
+      const here = gooseGround(g.x, g.y)
+      g.t -= dt
+      // the man comes close: off, away from him
+      if (manNear && g.pace < 2) {
+        const ax = wrapDelta(g.x, walker.x)
+        const ay = wrapDelta(g.y, walker.y)
+        const d = Math.hypot(ax, ay)
+        if (d < 4.5) {
+          for (const turn of [0, 0.6, -0.6, 1.2, -1.2]) {
+            const th = Math.atan2(ay, ax) + turn
+            const x = wrapPos(g.x + Math.cos(th) * 6)
+            const y = wrapPos(g.y + Math.sin(th) * 6)
+            if (gooseGround(x, y) && gooseGround(g.x + Math.cos(th) * 3, g.y + Math.sin(th) * 3)) { gooseGo(g, [x, y], 2.4); g.t = 5; break }
+          }
+        }
+      }
+      if (g.t <= 0) {
+        g.pace = 1
+        const far = Math.hypot(wrapDelta(g.x, flock.x), wrapDelta(g.y, flock.y)) > GOOSE_ROAM + 3
+        const r = gooseRnd()
+        if (here !== ground || far) gooseGo(g, gooseSpot(ground, flock.x, flock.y, GOOSE_ROAM), 1)
+        else if (g.act === GA_GO || r > (here === 2 ? 0.6 : 0.35)) {
+          // stop for something: more rest than food at night
+          const q = gooseRnd() + (lampK > 0.5 ? 0.4 : 0)
+          g.act = q < (here === 2 ? 0.45 : 0.6) ? GA_GRAZE : q < 0.8 ? GA_STAND : GA_REST
+          // now and then on the land, and oftener just out of the water, it opens its wings instead
+          if (here === 1 && gooseRnd() < (g.damp ? SHAKE_ODDS : FLAP_ODDS)) g.act = GA_FLAP
+          if (here === 1) g.damp = false
+          g.t = g.act === GA_FLAP ? FLAP_T : g.act === GA_REST ? 9 + gooseRnd() * 14 : g.act === GA_GRAZE ? 4 + gooseRnd() * 6 : 2 + gooseRnd() * 4
+        } else gooseGo(g, gooseSpot(ground, g.x, g.y, 6), 1)
+      }
+      if (here === 2) g.damp = true
+      let moving = false
+      if (g.act === GA_GO) {
+        const dx = wrapDelta(g.tx, g.x)
+        const dy = wrapDelta(g.ty, g.y)
+        if (Math.hypot(dx, dy) < 0.6) g.t = 0
+        else {
+          const turn = wrapAngle(Math.atan2(dx, -dy) - g.yaw)
+          g.yaw = wrapAngle(g.yaw + clamp(turn, -2.4 * dt, 2.4 * dt))
+          const v = (here === 2 ? 1.7 : 1.25) * g.pace * clamp(1.3 - Math.abs(turn), 0, 1)
+          const nx = wrapPos(g.x + Math.sin(g.yaw) * v * dt)
+          const ny = wrapPos(g.y - Math.cos(g.yaw) * v * dt)
+          const next = gooseGround(nx, ny)
+          if (next) {
+            g.x = nx
+            g.y = ny
+            moving = v > 0.1
+            g.stride += v * dt * 2.6
+          } else gooseGo(g, gooseSpot(ground, g.x, g.y, 7), g.pace) // a tree or a stone in the way: somewhere else
+        }
+      }
+      // room for one another
+      for (const h of geese) {
+        if (h === g) continue
+        const ax = wrapDelta(g.x, h.x)
+        const ay = wrapDelta(g.y, h.y)
+        const d = Math.hypot(ax, ay)
+        if (d >= 1.9 || d < 0.01) continue
+        const k = ((1.9 - d) / d) * Math.min(1, dt * 1.5)
+        if (gooseGround(g.x + ax * k, g.y + ay * k) === here) {
+          g.x = wrapPos(g.x + ax * k)
+          g.y = wrapPos(g.y + ay * k)
+        }
+      }
+      g.moving = moving
+      const floor = heightMap[(((g.y | 0) & NM) << NSHIFT) | ((g.x | 0) & NM)]
+      g.z += clamp(floor - g.z, -5 * dt, 5 * dt)
+      g.bow = clamp(g.bow + (g.act === GA_GRAZE ? dt : -dt) * 2.5, 0, 1)
+    }
+  }
+  function drawGeese() {
+    if (!geese.length) return
+    ensureAkey()
+    let boxN = 0 // as the props: against each other's depth, cleared when all are drawn
+    for (let i = 0; i < geese.length; i++) {
+      const g = geese[i]
+      const x = g.x - N * Math.round((g.x - cam.x) / N)
+      const y = g.y - N * Math.round((g.y - cam.y) / N)
+      if ((x - cam.x) ** 2 + (y - cam.y) ** 2 > 400 * 400 || !project(x, y, g.z)) continue
+      const reach = prM * 3 + 2
+      if (prX < -reach || prX > W + reach || prY < -reach || prY > H + reach * 1.5) continue
+      const swims = gooseGround(g.x, g.y) === 2
+      let pose
+      if (swims) pose = g.bow > 0.5 ? GO_DABBLE : GO_SWIM
+      else if (g.moving) pose = GO_WALK + (Math.floor(g.stride) & 3)
+      else if (g.act === GA_FLAP) {
+        // opened, held a moment, five beats, held, and folded
+        const u = FLAP_T - g.t
+        pose = GO_WING + (u < 0.5 || u > 2.2 ? 1 : [0, 1, 2, 1][Math.floor((u - 0.5) * 12) & 3])
+      } else if (g.act === GA_REST) pose = GO_REST
+      else pose = g.bow > 0.85 && Math.sin(time * 1.3 + i * 2) > -0.75 ? GO_GRAZE : g.bow > 0.2 ? GO_BOW : GO_STAND // up for a look now and then
+      const M = GEESE[g.dark ? 1 : 0][pose]
+      const waddle = g.moving && !swims ? 0.07 * Math.sin((g.stride * Math.PI) / 2) : 0
+      voxBegin(x, y, swims ? g.z + 0.05 * Math.sin(time * 1.7 + i) : g.z, g.yaw, waddle, 0, GOOSE_G)
+      rasterVox(M.A, M.F, M.Z, M.NA, M.NF, M.NZ, M.K, M.n)
+      if (swims && g.moving) {
+        // a small wake, spreading behind
+        rigN = 0
+        for (const side of [-1, 1]) for (let k = 0; k < 4; k++) rigVox(side * (0.45 + k * 0.22), -1.1 - k * 0.45, 0.04, YM_SPRAY, 0, 0, 1)
+        rasterVox(rigA, rigF, rigZ, rigNA, rigNF, rigNZ, rigK, rigN)
+      }
+      if (yX1 > yX0) {
+        propBox[boxN++] = yX0
+        propBox[boxN++] = yX1
+        propBox[boxN++] = yY0
+        propBox[boxN++] = yY1
+      }
+    }
+    clearBoxes(boxN)
+  }
   function placeBirds(rnd) {
     birds.length = 0
     const apart = (x, y, d) => birds.every((b) => wrapDelta(b.ax, x) ** 2 + wrapDelta(b.ay, y) ** 2 > d * d)
@@ -7105,6 +7420,7 @@ export function createScene(initial) {
     const gy = wy | 0
     const water = matMap[(((gy & NM) << NSHIFT) | (gx & NM))] < 4
     const r = water ? 6 : 12
+    scareGeese(wx, wy, 40)
     const hit = new Set()
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -8672,6 +8988,7 @@ export function createScene(initial) {
     stepBombs(dt)
     stepBoats(dt)
     stepLife(dt)
+    stepGeese(dt)
     stepFoot(dt)
 
     chaseYaw += (-lead.yaw - chaseYaw) * (1 - Math.exp(-dt * 3.4))
@@ -10637,7 +10954,17 @@ export function createScene(initial) {
   const swingC = new Float32Array(5)
   const swingS = new Float32Array(5)
   // the statues, benches and urns, and the spray of each fountain: a jet from the spout falling in four arcs
-  const propBox = [] // the screen boxes of the props drawn this frame: x0, x1, y0, y1 of each
+  const propBox = [] // the screen boxes of the props, or the geese, drawn together: x0, x1, y0, y1 of each
+  /** voxEnd for the first n numbers of propBox */
+  function clearBoxes(n) {
+    for (let i = 0; i < n; i += 4) {
+      yX0 = propBox[i]
+      yX1 = propBox[i + 1]
+      yY0 = propBox[i + 2]
+      yY1 = propBox[i + 3]
+      voxEnd()
+    }
+  }
   function drawGardens() {
     if (props.length === 0 && fountains.length === 0) return
     ensureAkey()
@@ -10675,13 +11002,7 @@ export function createScene(initial) {
         else lampGlow(x, y, s.z + 1.2, 1.7, LAMP_WARM_GLOW, 0.22 * on)
       }
     }
-    for (let i = 0; i < boxN; i += 4) {
-      yX0 = propBox[i]
-      yX1 = propBox[i + 1]
-      yY0 = propBox[i + 2]
-      yY1 = propBox[i + 3]
-      voxEnd()
-    }
+    clearBoxes(boxN)
     for (const f of fountains) {
       if (!f.alive) continue
       const x = f.x - N * Math.round((f.x - cam.x) / N)
@@ -11361,6 +11682,7 @@ export function createScene(initial) {
     drawBombs()
     drawSeaLife()
     drawGardens()
+    drawGeese()
     drawSitters()
     drawBoats()
     drawBirds()

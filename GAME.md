@@ -518,11 +518,13 @@ Fish and whale bodies are flat shapes under the surface, drawn with `rasterFlat`
 
 ## Birds
 
-Gulls only, and few of them: about 20 on a map. `birds[]` holds each one's path, not its position. `drawBirds` works out where it is from `time`, so there is no step function and nothing to save.
+Gulls, and a flock of geese. The gulls are few: about 20 on a map. `birds[]` holds each one's path, not its position. `drawBirds` works out where it is from `time`, so there is no step function and nothing to save.
 
 8 colonies of 2 to 4, over shallow water (material 1–3) with land on 1 to 5 of 8 rays 22 out, so by a shore but not in a cove. Colonies are at least 220 apart, and the first is 60 to 260 from the spawn. Each gull circles its point at radius 10–18, at 10–16 up with a slow rise and fall, the whole colony turning the same way. It banks 0.3 into the circle and glides with the wings a little raised, flapping for a while now and then. White body, grey wings with black tips, yellow bill.
 
 The model is `GULL`, built with `propModel` at `GULL_G` (0.25). The wing voxels are tagged part 1 (left) and 2 (right), and `drawBirds` turns them about the shoulder (`GULL_SHOULDER`) by the flap angle, both sides up together, normals included. Gulls are drawn within 600 of the camera and on screen, after the boats. From a cruising plane they are specks; they read best on foot, aboard, or flying low. `placeBirds` has its own random stream (seeded from the world seed), so adding birds did not move the clouds.
+
+**The geese** (`geese[]`, seven, two of them with brown heads and backs) live by the pond at the mouth of the stream (`streamMouth`), so a map without the stream has none. Unlike the gulls they are stepped (`stepGeese`, a few microseconds). `flock` holds what they share: the place along the shore they are about (one of `flock.shores`, sand at the water's edge within `GOOSE_RANGE` of the mouth) and whether they are on the land or the water. That turns every 35 to 85 seconds, and each follows when it has done what it was doing. In between each grazes (on the water it dabbles), stands, rests or goes to another spot nearby, and rests more at night. Now and then one on the land rears up, opens its wings and beats them (`GA_FLAP`; `FLAP_ODDS`, and `SHAKE_ODDS` for one just out of the water). `gooseGround` says where they can be: water, or low grass and sand, not among trees, houses or stones. They walk away from the man within 4.5, and a bomb within 40 sends them into the water (`scareGeese`); they are never hurt. `GEESE` holds a model for each coat and pose (`gooseModel`, voxels of `GOOSE_G`), made when the page loads. They have their own random stream and, like the props, are drawn against each other's depth.
 
 ## Wind
 
