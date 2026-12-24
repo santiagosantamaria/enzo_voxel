@@ -629,6 +629,10 @@ const YACHT_COL = [
   [204, 38, 44],
   // the loggia villa: its fresh apricot paint, the leaves of its creeper in two greens, the creeper's flowers
   [238, 196, 138], [66, 116, 56], [44, 86, 48], [214, 196, 246],
+  // the chapel's garden: lavender, irises, the leaves of the olive in two shades, its bark, white
+  // petals, lemons, clipped box (these darken at night with the ground, as the boats' and the urns' colours do not)
+  [150, 116, 206], [92, 82, 190], [142, 160, 116], [104, 128, 88], [122, 104, 84], [242, 240, 232],
+  [246, 210, 64], [104, 166, 72],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -682,8 +686,16 @@ const YM_PAINT = 67
 const YM_CREEPER = 68
 const YM_CREEPER2 = 69
 const YM_BINDWEED = 70
-const YM_GLASS = 71
-const YM_LAMP = 72
+const YM_LAVENDER = 71
+const YM_IRIS = 72
+const YM_OLIVE = 73
+const YM_OLIVE2 = 74
+const YM_BARK = 75
+const YM_PETAL = 76
+const YM_LEMON = 77
+const YM_BOX = 78
+const YM_GLASS = 79
+const YM_LAMP = 80
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -1244,16 +1256,20 @@ function romanPot() {
 }
 PROPS.push(romanPot())
 
-// ── The chapel: one on the map, a small domed church in the Roman manner. A square block of brick
-// panels between travertine pilasters, arched windows and niches, a porch of two columns under a
-// pediment at the door, a cornice and a parapet; on it an octagonal drum with a window in each face;
-// then a ribbed lead dome with eight round dormer windows, and a lantern of eight columns with a small
-// cupola, a gilt ball and a cross. About 21 tall. It is drawn as voxels, like the boats, from
-// chapelAt(a, f, z): across, forward (the door is at +f) and up from its floor, in map units.
-const CH_TOP = 21.2
-const CH_BACK = 5.8 // the block's footprint: ±CH_BACK across and behind …
-const CH_STEPS = 7.0 // … and forward to the bottom step
+// ── The chapel: one on the map, a small round church of the Renaissance, after Bramante's Tempietto. Three
+// steps all round, a ring of sixteen columns with a frieze of triglyphs over them, and behind it the round
+// wall with the door, and statues in niches between pilasters. On the ring a balustrade; within it a drum,
+// windows and statues by turns; then one dome of lead scales, and a stone finial with a gilt ball and a
+// cross. About 19 tall. It is drawn as voxels, like the boats, from chapelAt(a, f, z): across, forward (the
+// door is at +f) and up from its floor, in map units.
+const CH_TOP = 19.5
+const CH_R = 6.5 // the bottom step's radius
+const CH_STEPS = 7.0 // he is on the steps, and in at the door, nearer than this
 const CH_FORE = 11.5 // the paved square in front reaches this far forward
+const CH_WALL = 3.75 // the radius of the wall, the drum and the dome …
+const CH_RING = 4.95 // … and of the ring of columns
+const CH_DOME = 11.5 // where the dome starts, …
+const CH_DOME_H = 4.4 // … and how high it rises
 const OCT_C = Array.from({ length: 8 }, (_, k) => Math.cos((k * Math.PI) / 4))
 const OCT_S = Array.from({ length: 8 }, (_, k) => Math.sin((k * Math.PI) / 4))
 let octD = 0 // octFace: how far out the point is towards its face …
@@ -1268,111 +1284,101 @@ function octFace(a, f) {
     }
   }
 }
-// angle from the nearest of eight directions spaced 45° apart, starting at `start`
-const near8 = (th, start) => {
-  const s = Math.PI / 4
-  const t = th - start
-  return Math.abs(t - s * Math.round(t / s))
+/** a small standing figure in a niche, draped: d out from its middle and w across, h up from its feet, 1.7 tall */
+function nicheFigure(d, w, h) {
+  if (h < 0 || h > 1.75) return false
+  const r = h < 0.2 ? 0.26 : h < 1.0 ? 0.17 + (1.0 - h) * 0.06 : h < 1.36 ? 0.23 : 0.14
+  return h > 1.36 && h < 1.44 ? Math.hypot(d, w) < 0.09 : Math.hypot(d, w * (h > 1.0 && h < 1.36 ? 0.85 : 1)) < r
 }
-function chapelAt(a, f, z) {
-  const A = Math.abs(a)
-  const F = Math.abs(f)
-  // the plinth, and the steps up to the door
-  if (z < 0.5) {
-    if (A <= 5.75 && F <= 5.75) return YM_TRAV
-    if (A <= 2.4 && f > 0 && (f <= 6.4 || (f <= CH_STEPS && z < 0.25))) return YM_TRAV
-    return 0
-  }
-  if (z < 6.4) {
-    // the porch: two columns, their entablature and the pediment over the door
-    if (f > 5.25 && A <= 2.4) {
-      if (z < 4.3) {
-        const dc = Math.hypot(A - 1.6, f - 5.85)
-        if (dc <= 0.34) return YM_TRAV
-      } else if (f <= 6.35) {
-        if (z < 4.8 && A <= 2.3) return YM_TRAV
-        if (z >= 4.8 && A <= 2.3 - (z - 4.8) * 1.7) return YM_TRAV
-      }
-    }
-    // the walls: which face, how far out and where along it
-    const side = A >= F
-    const out = side ? A : F
-    const u = side ? f : a
-    const U = Math.abs(u)
-    const front = !side && f > 0
-    if (A > 5.25 && F > 5.25) return A <= 5.5 && F <= 5.5 ? YM_TRAV : 0 // the corner pilasters
-    const pilaster = U >= 4.4 || (U >= 1.75 && U <= 2.45)
-    if (out > 5.25) return pilaster && out <= 5.5 ? YM_TRAV : 0
-    // windows, the door and the niches are let into the wall
-    let recess = 0
-    if (U < 1.0) {
-      if (front) recess = z < 3.5 && U < 0.85 ? YM_WOOD : z > 3.9 && z < 5.6 && U < 0.7 ? YM_WINDOW : 0
-      else if (U < 0.85 && ((z > 2.2 && z < 4.6) || (z >= 4.6 && (z - 4.6) ** 2 + u * u < 0.72))) recess = YM_WINDOW
-    } else if (U > 2.45 && U < 4.4) {
-      const du = U - 3.42
-      if (Math.abs(du) < 0.45 && z > 4.4 && z < 5.6) recess = YM_WINDOW
-      else if (Math.abs(du) < 0.55 && ((z > 1.4 && z < 3.2) || (z >= 3.2 && (z - 3.2) ** 2 + du * du < 0.3))) recess = YM_TRAV
-    }
-    if (recess) return out > 5.0 ? 0 : recess
-    if (z < 1.0 || pilaster || (z > 3.9 && z < 4.2)) return YM_TRAV
-    return YM_BRICK
-  }
-  if (z < 7.0) {
-    // the cornice, and the roof inside it
-    const r = z < 6.6 ? 5.55 : 5.75
-    if (A > r || F > r) return 0
-    return z > 6.75 && A < 5.2 && F < 5.2 ? YM_LEAD : YM_TRAV
-  }
-  // a parapet round the roof, with a little obelisk at each corner
-  if (z < 8.1 && (A > 5.0 || F > 5.0)) {
-    if (A > 5.55 || F > 5.55) return 0
-    if (A > 4.95 && F > 4.95) return z < 8.1 - Math.max(A - 4.95, F - 4.95) * 1.2 ? YM_TRAV : 0
-    return z < 7.5 && (A > 5.25 || F > 5.25) ? YM_TRAV : 0
-  }
-  if (z < 11.0) {
-    // the octagonal drum: brick between pilasters at the corners, a window in each face
-    octFace(a, f)
-    const U = Math.abs(octU)
-    if (octD > 4.6 || (octD > 4.4 && U < 1.35)) return 0
-    if (U < 0.55 && z > 8.0 && z < 9.9) return octD > 4.15 ? 0 : YM_WINDOW
-    if (U < 0.8 && z > 10.0 && z < 10.3) return YM_TRAV // the hood over the window
-    if (octD > 4.4) return YM_TRAV
-    return U >= 1.35 || z < 7.5 ? YM_TRAV : YM_BRICK
-  }
-  if (z < 11.5) {
-    octFace(a, f)
-    return octD <= 4.75 ? YM_TRAV : 0 // the drum's cornice
-  }
+function chapelAt(a, f, z, g = 0.125) {
   const r = Math.hypot(a, f)
+  if (r > CH_R) return 0
+  // three steps all round, the fronts under their treads a darker stone
+  if (z < 1.5) {
+    const k = Math.floor(z * 2)
+    return r > CH_R - k * 0.42 ? 0 : z - k / 2 < 0.3 ? YM_JOINT : YM_TRAV
+  }
+  // sixteen bays, the door in the middle of one: which, how far across it, and how far from its edge, where
+  // the columns and the pilasters stand
   const th = Math.atan2(f, a)
-  if (z < 16.1) {
-    // the dormers: eight round windows framed in stone, between the ribs, low on the dome
-    if (z < 13.4) {
-      for (let k = 0; k < 8; k++) {
-        const rho = a * OCT_C[k] + f * OCT_S[k]
-        const tau = -a * OCT_S[k] + f * OCT_C[k]
-        if (rho > 2 && rho <= 4.42 && Math.abs(tau) < 0.62) {
-          if (z > 13.0 && Math.abs(tau) > 0.62 - (z - 13.0) * 1.6) break // a rounded top
-          return rho > 4.12 && tau * tau + (z - 12.55) ** 2 < 0.16 ? YM_WINDOW : YM_TRAV
-        }
+  const bay = Math.PI / 8
+  const n = Math.round(th / bay)
+  const off = th - n * bay
+  const w = r * Math.sin(off)
+  const W = Math.abs(w)
+  const e = r * Math.sin(bay / 2 - Math.abs(off))
+  if (z < 6.25) {
+    // the ring of columns, with bases and capitals
+    if (r > 4.3) {
+      const d = Math.hypot(e, r - CH_RING)
+      if (z < 1.75 || z > 6.0) return d <= 0.42 ? YM_TRAV : 0
+      return d <= (z < 1.95 || z > 5.8 ? 0.38 : 0.33 - (z - 1.95) * 0.016) ? YM_TRAV : 0
+    }
+    // the wall: pilasters behind the columns, the door, and by turns a niche with a statue and a plain panel
+    if (r > CH_WALL) return e < 0.24 && r <= CH_WALL + 0.14 ? YM_TRAV : n === 4 && W < 0.72 && z < 5.0 && (W > 0.52 || z > 4.6) && r <= CH_WALL + 0.14 ? YM_TRAV : 0
+    if (n === 4) return W < 0.55 && z < 4.6 ? (r > CH_WALL - 0.35 ? 0 : YM_WOOD) : YM_ASHLAR
+    if (n & 1) {
+      if (z > 2.4 && (z < 4.4 ? W < 0.44 : (z - 4.4) ** 2 + w * w < 0.194)) {
+        if (nicheFigure(r - CH_WALL + 0.25, w, z - 2.4)) return YM_TRAV
+        return r > CH_WALL - 0.55 ? 0 : YM_ASHLAR_J
       }
     }
+    return z < 1.9 || e < 0.24 ? YM_TRAV : YM_ASHLAR
   }
-  // the dome: lead between eight raised ribs of stone
-  const rib = r * near8(th, Math.PI / 8) < 0.28
-  const rd = 4.3 + (rib ? 0.14 : 0)
-  if (r < rd && z <= 11.5 + 4.6 * Math.sqrt(1 - (r / rd) ** 2)) return rib ? YM_TRAV : YM_LEAD
-  // the lantern: eight columns round a dark middle, under a little cupola, a gilt ball and a cross
-  if (z >= 15.7 && z < 18.0) {
-    if (r > 1.15) return 0
-    if (z < 16.1 || z > 17.5) return YM_TRAV
-    if (r > 0.85) return r * near8(th, 0) < 0.2 ? YM_TRAV : 0
-    return YM_WINDOW
+  if (z < 7.5) {
+    // over the columns: a plain beam, the frieze of triglyphs, and the cornice that carries the balustrade
+    if (z < 6.6) return r <= 5.2 ? YM_TRAV : 0
+    if (z < 7.05) {
+      const k = (th / Math.PI) * 32
+      if (Math.abs(k - Math.round(k)) < 0.27) return r <= 5.3 ? YM_TRAV : 0
+      return r <= 5.15 ? YM_ASHLAR : 0
+    }
+    return r <= (z < 7.25 ? 5.45 : 5.7) ? YM_TRAV : 0
   }
-  if (z >= 18.0 && z < 18.3) return r <= 1.35 ? YM_TRAV : 0
-  if (z >= 18.3 && z < 19.2) return r <= 1.15 * Math.sqrt(1 - ((z - 18.3) / 0.9) ** 2) ? YM_LEAD : 0
-  if (a * a + f * f + (z - 19.5) ** 2 <= 0.11) return YM_GOLD
-  if (F <= 0.13 && ((A <= 0.13 && z >= 19.8 && z <= 21.0) || (A <= 0.42 && z >= 20.4 && z <= 20.65))) return YM_GOLD
+  // the balustrade: a rail over turned balusters, and a post over each column
+  if (r > 4.6) {
+    if (z >= 8.6) return 0
+    const d = Math.abs(r - 5.3)
+    if (z < 7.7 || z > 8.35) return d <= 0.2 ? YM_TRAV : 0
+    if (e < 0.2) return d <= 0.18 ? YM_TRAV : 0
+    const k = (th / Math.PI) * 40
+    return Math.hypot((k - Math.round(k)) * 0.416, d) < (z < 8.0 ? 0.15 : 0.1) ? YM_TRAV : 0
+  }
+  if (z < 10.9) {
+    // the drum: windows and statues by turns, between flat pilasters
+    if (r > CH_WALL) return r <= CH_WALL + 0.14 && (e < 0.18 || z < 7.8 || z > 10.6) ? YM_TRAV : 0
+    if (z > 8.2) {
+      if ((n & 1) === 0) {
+        if (z < 10.25 && W < 0.38) return r > CH_WALL - 0.35 ? 0 : YM_WINDOW
+      } else if (z < 9.95 ? W < 0.42 : (z - 9.95) ** 2 + w * w < 0.176) {
+        if (nicheFigure(r - CH_WALL + 0.22, w, z - 8.2)) return YM_TRAV
+        return r > CH_WALL - 0.5 ? 0 : YM_ASHLAR_J
+      }
+    }
+    return e < 0.18 ? YM_TRAV : YM_ASHLAR
+  }
+  // its cornice, in two steps
+  if (z < CH_DOME) return r <= (z < 11.15 ? 3.95 : 4.15) ? YM_TRAV : 0
+  // the dome, in rows of lead scales with round ends: their edges are drawn dark in the finest model
+  if ((r / CH_WALL) ** 2 + ((z - CH_DOME) / CH_DOME_H) ** 2 < 1) {
+    if (g > 0.2 || r < 1.1) return YM_LEAD
+    const q = (Math.atan2((z - CH_DOME) / CH_DOME_H, r / CH_WALL) / (Math.PI / 2)) * 8
+    const edge = (row) => {
+      const x = (th / Math.PI) * 12 + (row & 1) * 0.5
+      const s = (x - Math.floor(x) - 0.5) * 2
+      return q - row - 0.6 * (1 - Math.sqrt(1 - s * s))
+    }
+    const row = Math.floor(q)
+    let v = edge(row)
+    if (v < 0) v = edge(row - 1)
+    return v < 0.2 ? YM_FLINT : YM_LEAD
+  }
+  // the finial: a foot that draws in to a neck, a turned knob, a gilt ball and a cross
+  if (z < 16.0) return r <= 1.0 && z > 15.6 ? YM_TRAV : 0
+  if (z < 17.0) return r <= 0.28 + 0.6 * (17.0 - z) ** 2 ? YM_TRAV : 0
+  if (z < 17.7) return r <= (z < 17.15 || z > 17.55 ? 0.5 : 0.38) ? YM_TRAV : 0
+  if (r * r + (z - 17.95) ** 2 <= 0.11) return YM_GOLD
+  if (Math.abs(f) <= 0.13 && z >= 18.2 && ((Math.abs(a) <= 0.13 && z <= 19.4) || (Math.abs(a) <= 0.42 && z >= 18.8 && z <= 19.05))) return YM_GOLD
   return 0
 }
 // ── The garden temple: one on the map, a folly of knapped flint dressed in limestone. A wall with a tall
@@ -3011,7 +3017,7 @@ function lighthouseAt(a, f, z, g = 0.125) {
 // The chapel, the temple, the museum, the church, the library and the fountain are built the same way, at three levels of detail, far to near.
 const MON_LOD = [0.5, 0.25, 0.125]
 const MONUMENTS = {
-  chapel: { at: chapelAt, side: 6.1, back: 6.1, fore: 7.1, top: CH_TOP, reach: 15, mid: 9, models: [], build: null },
+  chapel: { at: chapelAt, side: CH_R, back: CH_R, fore: CH_R, top: CH_TOP, reach: 14, mid: 8.5, models: [], build: null },
   temple: { at: templeAt, side: 5.1, back: 1.8, fore: 2.1, top: TP_TOP, reach: 8, mid: 5.5, models: [], build: null },
   museum: { at: museumAt, side: 14.5, back: 7.5, fore: 9.1, top: MU_TOP, reach: 17, mid: 6, models: [], build: null },
   church: { at: churchAt, side: 8.3, back: 16, fore: 15.8, top: CU_TOP, reach: 28, mid: 12, models: [], build: null },
@@ -3085,6 +3091,64 @@ function monumentBuilder(M, g) {
 function monumentModel(M, lod) {
   return M.models[lod] || (M.models[lod] = monumentBuilder(M, MON_LOD[lod]).step(Infinity))
 }
+// The plants of the chapel's garden, props like the benches and the urns, each a function of a point as the
+// monuments are: a clump of lavender, a white rose bush, irises, a lemon tree in a terracotta pot, water
+// lilies, an old olive, a stone bench, and a cone of clipped box. The first three, in the beds, and the
+// lilies are left out from far off (PLANT_MIN pixels a unit), where they would be no more than a speck.
+const P_LAVENDER = 6
+const P_ROSE = 7
+const P_IRIS = 8
+const P_LILY = 9
+const P_LEMON = 10
+const P_OLIVE = 11
+const P_STONE_BENCH = 12
+const P_CONE = 13
+const PLANT_MIN = 1.6
+const leafAt = (h) => (h & 1 ? YM_CREEPER : YM_CREEPER2)
+const stemAt = (a, f) => (Math.round(a / PROP_G) * 3 + Math.round(f / PROP_G) * 5) & 3
+const OLIVE_CROWN = [[-1.1, 0.2, 3.7, 1.25], [1.0, -0.3, 4.0, 1.3], [0.1, 0.5, 4.8, 1.15], [0.1, -1.0, 3.5, 1.0]]
+const plant = (side, top, at) => PROPS.push(monumentBuilder({ side, back: side, fore: side, top, at: (a, f, z) => at(a, f, z, speck(a + 0.1, f + 0.1, z, 5)) }, PROP_G).step(Infinity))
+plant(0.8, 1.4, (a, f, z) => {
+  const r = Math.hypot(a, f)
+  if (z < 0.5 && r <= 0.68 - z * 0.4) return YM_OLIVE2
+  const high = 0.9 + speck(a + 0.1, f + 0.1, 0, 5) * 0.06
+  return stemAt(a, f) === 0 && r < 0.75 && z < high ? (z > high - 0.6 ? YM_LAVENDER : YM_OLIVE) : 0
+})
+plant(0.8, 1.4, (a, f, z, h) => (Math.hypot(a, f, (z - 0.6) * 0.95) < 0.68 ? (h < 2 ? YM_PETAL : leafAt(h)) : 0))
+plant(0.6, 1.4, (a, f, z) => {
+  const high = 0.8 + speck(a + 0.1, f + 0.1, 0, 5) * 0.06
+  return stemAt(a, f) === 1 && Math.hypot(a, f) < 0.6 && z < high ? (z > high - 0.4 ? YM_IRIS : YM_CREEPER) : 0
+})
+plant(1.2, 0.6, (a, f, z) => {
+  const d = Math.hypot(a - 0.4, f - 0.2)
+  if (z > 0.2) return d < (z < 0.4 ? 0.25 : 0.1) ? YM_PETAL : 0
+  return z < 0.2 && (Math.hypot(a + 0.5, f + 0.2) < 0.55 || Math.hypot(a - 0.5, f - 0.3) < 0.5 || Math.hypot(a - 0.3, f + 0.75) < 0.36) ? YM_CREEPER : 0
+})
+plant(1.2, 3.8, (a, f, z, h) => {
+  const r = Math.hypot(a, f)
+  if (z < 1.0) return r <= (z > 0.8 ? 0.7 : 0.4 + z * 0.22) ? YM_TILE : 0
+  if (Math.hypot(r, z - 2.6) < 0.95 + (h & 1) * 0.1) return speck(a + 0.1, f + 0.1, z + 3, 5) === 0 ? YM_LEMON : leafAt(h)
+  return r < 0.15 && z < 2 ? YM_BARK : 0
+})
+plant(2.8, 6.2, (a, f, z) => {
+  // two stems grown together, leaning apart as they rise, under a loose crown with the sky showing through
+  if (z < 3.6) {
+    for (const s of [-1, 1]) {
+      const lean = 0.2 + Math.max(0, z - 1.2) * 0.38
+      if (Math.hypot(a - s * lean, f - s * 0.22 * Math.sin(z * 1.4)) < (z < 0.4 ? 0.52 : 0.38 - z * 0.05)) return YM_BARK
+    }
+  }
+  const h = speck(a, f, z, 2.5)
+  for (const [ca, cf, cz, cr] of OLIVE_CROWN) {
+    if (Math.hypot(a - ca, f - cf, (z - cz) * 1.15) < cr - (h & 3) * 0.12) return h < 3 ? YM_OLIVE2 : YM_OLIVE
+  }
+  return 0
+})
+plant(1.4, 1.2, (a, f, z) => {
+  const A = Math.abs(a)
+  return z > 1.0 ? (A <= 1.3 && Math.abs(f) <= 0.41 ? YM_TRAV : 0) : A > 0.7 && A < 1.1 && Math.abs(f) <= 0.3 ? YM_JOINT : 0
+})
+plant(1.2, 3.8, (a, f, z, h) => (Math.hypot(a, f) < 1.02 - z * 0.25 ? (h === 0 ? YM_CREEPER : YM_BOX) : 0))
 /** the finest model, made a few milliseconds at a time: null until it is done */
 function monumentFine(M, ms) {
   if (M.models[2]) return M.models[2]
@@ -3319,7 +3383,7 @@ export function createScene(initial) {
     for (let k = 0; k < NYM; k++) {
       const pale = k === YM_SAIL || k === 12 || k === 7 || k === YM_HULL
       // the chapel, the temple, the museum, the church, the library and the fountain take the light as the ground does, a little less, so they stand out from it
-      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_BINDWEED)
+      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_BOX)
       let c = stone ? gradeT(YACHT_COL[k], 0.8, 0.85) : gradeT(YACHT_COL[k], 0.42, pale ? 0.22 : 0.32)
       // the fountains are lit from under the water at night
       if (k === YM_SPRAY) c = toward(c, [196, 232, 255], lampK * 0.8)
@@ -4755,7 +4819,7 @@ export function createScene(initial) {
   function chapelPlan(G, a, f) {
     const A = Math.abs(a)
     if (A === GARDEN_A || f === GARDEN_B || f === G.front) return f === G.front && A <= 1 ? 'walk' : 'hedge'
-    if (A <= 5 && f >= -5 && f <= 6) return 'chapel'
+    if (Math.hypot(a, f) <= 6.4) return 'chapel'
     if (A <= 4 && f >= 7 && f <= CH_FORE) return 'square'
     // a walk inside the hedge all round, and one from the square to the gate
     if (A === GARDEN_A - 1 || f === GARDEN_B + 1 || f === G.front - 1 || (A <= 1 && f > CH_FORE)) return 'walk'
@@ -4772,6 +4836,60 @@ export function createScene(initial) {
       f0 += n
     }
     return 'walk'
+  }
+  /** 0 to 1, drifting slowly over the garden: which of its grasses and flowers grow where */
+  function drift(a, f, scale, salt) {
+    const u = a / scale + 64
+    const v = f / scale + 64
+    const i = Math.floor(u)
+    const j = Math.floor(v)
+    const at = (p, q) => hash8(p * 73 + q * 1511 + salt) / 255
+    const s = u - i
+    const t = v - j
+    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t
+  }
+  /** the grass at (a, f) of the chapel's garden: a lawn gone a little to meadow, with daisies in it */
+  function meadowAt(a, f) {
+    const h = hash8((a + 40) * 977 + (f + 40) * 31)
+    if (h > (drift(a, f, 4, 7) > 0.6 ? 205 : 248)) return M_FLOWERS[2]
+    const n = drift(a, f, 3.5, 91)
+    if (Math.abs(a) === GARDEN_A - 2 && h < 90) return 7 // left longer by the walk
+    return n > 0.62 ? 6 : n < 0.36 && h < 170 ? 8 : M_LAWN
+  }
+  /**
+   * the planting of the chapel's garden G, by put(kind, a, f, turn): lavender, white roses and irises in
+   * drifts in the box beds, no two alike; lilies in the pools; lemons in pots by the steps and along the
+   * gravel; and in one back corner an old olive with a stone bench before it. It takes nothing from the
+   * random stream.
+   */
+  function plantGarden(G, put) {
+    const bits = (a, f, k) => hash8((a + 40) * 577 + (f + 40) * 83 + k * 4099) / 255
+    let f0 = Math.floor(CH_FORE) + 1
+    for (const [kind, n] of G.bands) {
+      const mid = f0 + (n >> 1)
+      for (const s of [-1, 1]) {
+        if (kind === 'walk') put(P_LEMON, s * 2, f0)
+        if (kind === 'pool') {
+          put(P_LILY, s * (s < 0 ? 4.2 : 7.7), mid + 0.4 * s, s)
+          if (s < 0) put(P_LILY, -7.9, mid - 0.4, 2.2)
+        }
+        if (kind !== 'bed') continue
+        put(P_CONE, s * 6, mid)
+        for (let f = f0 + 1; f < f0 + n - 1; f++) {
+          for (let A = 3; A < GARDEN_A - 2; A++) {
+            const a = s * A
+            if ((A === 6 && f === mid) || bits(a, f, 1) < 0.22) continue
+            const d = drift(a, f, 2.6, 300 + s)
+            put(d < 0.44 ? P_LAVENDER : d < 0.62 ? P_ROSE : P_IRIS, a + (bits(a, f, 2) - 0.5) * 0.5, f + (bits(a, f, 3) - 0.5) * 0.5, bits(a, f, 4) * 6.28)
+          }
+        }
+      }
+      f0 += n
+    }
+    put(P_LEMON, -4, 8)
+    put(P_LEMON, 4, 8)
+    put(P_OLIVE, 8.6, -4.6, 0.5)
+    put(P_STONE_BENCH, 8.4, -2)
   }
   function placeChapel() {
     chapel = null
@@ -4828,7 +4946,8 @@ export function createScene(initial) {
         else if (what === 'hedge') { m = M_HEDGE; h = base + 1 }
         else if (what === 'rim') { m = M_STONE; h = base + 1 }
         else if (what === 'water') m = M_POOL
-        else if (what === 'cone') { m = 36; h = base + 3; cones++ }
+        else if (what === 'cone') cones++ // the cone itself is a prop (plantGarden)
+        if (what === 'lawn' || what === 'cone') m = meadowAt(a, f)
         matMap[o] = m
         heightMap[o] = h
         floorMap[o] = what === 'hedge' ? base : h // the hedge is walked through, on the lawn under it
@@ -4843,6 +4962,10 @@ export function createScene(initial) {
       const [x, y] = at(a, f)
       props.push({ kind: P_LAMP, x, y, z: base, yaw, alive: true })
     }
+    plantGarden(G, (kind, a, f, turn = 0) => {
+      const [x, y] = at(a, f)
+      props.push({ kind, x, y, z: base, yaw: yaw + turn, alive: true })
+    })
     for (const a of [-3, 3]) {
       const o = cell(a, G.front + 1)
       if (!openLand(o) || Math.abs(floorMap[o] - base) > 2) continue
@@ -7419,7 +7542,7 @@ export function createScene(initial) {
     let bestD = BENCH_REACH * BENCH_REACH
     let found = false
     for (const p of props) {
-      if (p.kind !== P_BENCH || !p.alive) continue
+      if ((p.kind !== P_BENCH && p.kind !== P_STONE_BENCH) || !p.alive) continue
       const dx = wrapDelta(p.x, walker.x)
       const dy = wrapDelta(p.y, walker.y)
       const d = dx * dx + dy * dy
@@ -9834,6 +9957,7 @@ export function createScene(initial) {
   let yHull = YM_HULL
   let yCut = -1e9
   let yZW = false // also write the depth buffer, so that what is behind (a jet) stays hidden
+  let yBack = false // leave out the voxels that face away: for the garden's plants, solid and upright
   let yFadeT = null // per-voxel fade tags (rigT) while the rig is see-through, else null
   let yFadeS = 1 // how much of the sail cloth is left, 0–1
   let yFadeR = 1 // how much of the rope
@@ -9862,7 +9986,14 @@ export function createScene(initial) {
     const Lz = yL[2]
     const zw = yZW
     const ft = yFadeT
+    // the back of a solid thing is behind its front: left out, where every ray goes the same way
+    const cull = yBack && !persp
+    const Ex = yE[0] * yCS + yE[1] * ySN
+    const Ef = yE[0] * ySN - yE[1] * yCS
+    const Ez = yE[2]
+    const away = -0.35 * Math.hypot(Ex, Ef, Ez)
     for (let v = 0; v < n; v++) {
+      if (cull && NA[v] * Ex + NF[v] * Ef + NZ[v] * Ez < away) continue
       const a = A[v]
       const f = F[v]
       if (f < yCut) continue
@@ -10327,6 +10458,7 @@ export function createScene(initial) {
     yHull = YM_HULL
     yCut = -1e9
     yZW = false
+    yBack = false
     yFadeT = null
     const ll = Math.sqrt(sunX * sunX + sunY * sunY + 1.21)
     yL[0] = -sunX / ll
@@ -10474,6 +10606,7 @@ export function createScene(initial) {
   const swingC = new Float32Array(5)
   const swingS = new Float32Array(5)
   // the statues, benches and urns, and the spray of each fountain: a jet from the spout falling in four arcs
+  const propBox = [] // the screen boxes of the props drawn this frame: x0, x1, y0, y1 of each
   function drawGardens() {
     if (props.length === 0 && fountains.length === 0) return
     ensureAkey()
@@ -10482,22 +10615,39 @@ export function createScene(initial) {
       const r = prM * reach + 2
       return prX > -r && prX < W + r && prY > -r * 1.5 && prY < H + r
     }
+    // they are drawn against each other's depth, so the flowers, the pots and the lamps stand one before another:
+    // what each touched is cleared when all are done
+    let boxN = 0
     for (const s of props) {
       if (!s.alive) continue
       const x = s.x - N * Math.round((s.x - cam.x) / N)
       const y = s.y - N * Math.round((s.y - cam.y) / N)
-      const reach = s.kind === P_POT ? 6 : 4
+      const reach = s.kind === P_POT || s.kind === P_OLIVE ? 6 : 4
       if ((x - cam.x) ** 2 + (y - cam.y) ** 2 > 780 * 780 || !onScreen(x, y, s.z, reach)) continue
+      if (s.kind >= P_LAVENDER && s.kind <= P_LILY && prM < PLANT_MIN) continue
       // at night the garden lamps come on, each at its own moment, and a soft light falls on the statues
       const on = lampK > 0 && (s.kind === P_LAMP || s.kind <= 1) ? lampOn(hash8(((s.x * 8) | 0) * 7919 + ((s.y * 8) | 0))) : 0
       const M = s.kind === P_LAMP && on > 0.4 ? LAMP_LIT : PROPS[s.kind]
       voxBegin(x, y, s.z, s.yaw, 0, 0, PROP_G)
+      yBack = s.kind >= P_LAVENDER
       rasterVox(M.A, M.F, M.Z, M.NA, M.NF, M.NZ, M.K, M.n)
-      voxEnd()
+      if (yX1 > yX0) {
+        propBox[boxN++] = yX0
+        propBox[boxN++] = yX1
+        propBox[boxN++] = yY0
+        propBox[boxN++] = yY1
+      }
       if (on > 0) {
         if (s.kind === P_LAMP) lampGlow(x, y, s.z + LAMP_TOP, 1.9, LAMP_WARM_GLOW, 0.55 * on)
         else lampGlow(x, y, s.z + 1.2, 1.7, LAMP_WARM_GLOW, 0.22 * on)
       }
+    }
+    for (let i = 0; i < boxN; i += 4) {
+      yX0 = propBox[i]
+      yX1 = propBox[i + 1]
+      yY0 = propBox[i + 2]
+      yY1 = propBox[i + 3]
+      voxEnd()
     }
     for (const f of fountains) {
       if (!f.alive) continue
