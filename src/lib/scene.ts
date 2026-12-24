@@ -6079,12 +6079,12 @@ export function createScene(initial) {
   // back behind it and made up in front into a level terrace, and eased into the slope all round. Before the
   // loggia a paved strip, then a parterre: two crossing gravel walks round a fountain with a stone figure
   // either side, and in each corner a many-sided compartment of box, one hedge inside another; along the far
-  // edge a balustrade with urns over the lake. A few cypresses down the sides; no path leads to it, the
+  // edge a low hedge with urns in it, open in the middle to the lake. A few cypresses down the sides; no path leads to it, the
   // hill's grass runs up to its hedges.
   const VI_AT = [915, 130]
   const VI_A = 14 // the grounds run this far across …
   const VI_B = -11 // … from here behind …
-  const VI_E = 27 // … to the balustrade
+  const VI_E = 27 // … to the hedge towards the lake
   const VI_FC = 18 // the middle of the parterre
   const VI_EASE = 16 // how far round the hill is eased
   function placeVilla() {
@@ -6115,9 +6115,9 @@ export function createScene(initial) {
         if (matMap[o] < 6 || houseMap[o] || parkMap[o]) continue
         const e = Math.max(0, d - 1 + 1.3 * Math.sin(Math.atan2(f - 8, a) * 5 + 1))
         const was = floorMap[o]
-        // beside the hedges the grass is level with the garden before it falls away, so that from outside
-        // too they are one block high; in front it drops at once, below the balustrade
-        const drop = df === 0 ? 0 : 2
+        // round the hedges the grass is level with the garden before it falls away, so that from outside
+        // too they are one block high; behind the house it may drop at once
+        const drop = f < VI_B ? 2 : 0
         const now = clamp(was, base - drop - 2 * Math.floor(e / 3), base + 2 * Math.floor(e / 3))
         // the far edge of the easing fades into the hill as it was
         const to = d > VI_EASE - 4 ? was + Math.round(((now - was) * (VI_EASE - d)) / 8) * 2 : now
@@ -6141,10 +6141,11 @@ export function createScene(initial) {
         let m = M_LAWN
         let h = base
         if (f === VI_E) {
-          const post = A % 7 === 0
-          m = post ? M_PLINTH : 35
-          h = base + (post ? 2 : 1)
-          if (post && A > 0) {
+          // a low hedge towards the lake, open where the walk meets it, with urns on plinths no higher
+          const post = A > 0 && A % 7 === 0
+          m = A <= 1 ? gravel(a, f) : post ? M_PLINTH : M_HEDGE
+          h = A <= 1 ? base : base + 1
+          if (post) {
             const [x, y] = at(a, f)
             props.push({ kind: P_URN, x, y, z: h, yaw, alive: true })
           }
