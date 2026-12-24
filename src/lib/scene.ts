@@ -3582,13 +3582,13 @@ export function createScene(initial) {
   // gulls fly set paths, worked out from the time each frame: each circles an anchor (ax, ay) at
   // height az, at radius r with angular speed w and phase ph.
   const birds = []
-  // the geese: { x, y, z, yaw, dark, act, t, tx, ty, pace, stride, bow, damp }. act is what each is doing (GA_…) for t
-  // more seconds. The flock shares where it is about, one of the shore places near the stream's mouth, and
-  // whether it is on the land or on the water.
+  // the geese: { x, y, z, yaw, dark, act, t, tx, ty, pace, stride, bow, damp, side, round }. act is what each is doing (GA_…) for t
+  // more seconds. The flock shares where it is about, a place on the pond's shore or on its water, whether it is
+  // out for a swim, for how much longer (t), and when it moves on to another part of the pond (leg).
   const geese = []
   let streamMouth = null // where the stream runs into the sea, if there is one
   let gooseRnd = mulberry32(1)
-  const flock = { shores: [], x: 0, y: 0, wet: false, t: 0 }
+  const flock = { shores: [], x: 0, y: 0, wet: false, t: 0, leg: 0 }
   // what a cell is part of, so one layout never runs over another:
   // 1 a house and its yard · 2 a villa garden · 3 a lakeside terrace, promenade, path or the chapel's
   // garden, the temple's lawn, the museum's grounds, the church's square, the library's court and the fountain's garden · 4 a
@@ -6599,26 +6599,29 @@ export function createScene(initial) {
   }
 
   // Gulls, few on the whole map: 8 colonies of 2–4 over the water by a shore, the first near the start.
-  // The geese of the pond: a flock of seven by the mouth of the stream, on the maps that have one. They graze,
-  // stand, rest and stroll on the grass and the sand, and every so often go in for a swim together, one after
-  // another, then come out again, perhaps a little further along. They keep out of the man's way, and a bomb
+  // The geese of the pond the stream runs into, on the maps that have one: a flock of seven. They graze, stand,
+  // rest and stroll on the grass and the sand, and every so often go in for a swim together, one after another,
+  // from one part of the pond to the next, and come out on whichever shore they are near by then. They keep out of the man's way, and a bomb
   // sends them into the water.
   const GOOSE_N = 7
-  const GOOSE_RANGE = 30 // how far from the stream's mouth their shore goes
-  const GOOSE_ROAM = 9 // and how far from their place on it they stray
+  const POND = [1286, 148] // the middle of the pond, …
+  const POND_X = 35 // … and how far it reaches either way: short of where it opens on the lake
+  const POND_Y = 57
+  const GOOSE_ROAM = 9 // how far they stray from where the flock is about
   const GA_STAND = 0
   const GA_GRAZE = 1 // on the water, dabbling
   const GA_REST = 2
   const GA_GO = 3
   const GA_FLAP = 4 // up on its feet with the wings open, beating them
   const FLAP_T = 2.6 // how long, in seconds
-  const FLAP_ODDS = 0.02 // how often a goose that stops on the land does it …
-  const SHAKE_ODDS = 0.16 // … and one just out of the water
-  /** what a goose finds at (x, y): 0 no place for it, 1 land, 2 water */
+  const FLAP_ODDS = 0.04 // how often a goose that stops on the land does it …
+  const SHAKE_ODDS = 0.3 // … and one just out of the water
+  const inPond = (x, y) => (wrapDelta(x, POND[0]) / POND_X) ** 2 + (wrapDelta(y, POND[1]) / POND_Y) ** 2 <= 1
+  /** what a goose finds at (x, y): 0 no place for it, 1 land, 2 the pond's water */
   function gooseGround(x, y) {
     const o = (((y | 0) & NM) << NSHIFT) | ((x | 0) & NM)
     const m = matMap[o]
-    if (m < 4 || ((m === M_STREAM || m === M_RAPID) && floorMap[o] <= 1)) return 2 // the last of the stream too
+    if (m < 4 || ((m === M_STREAM || m === M_RAPID) && floorMap[o] <= 1)) return inPond(x, y) ? 2 : 0 // the last of the stream too
     if (houseMap[o] || parkMap[o] || floorMap[o] > 4) return 0
     return (m >= 4 && m <= 8) || m === 48 || m === 49 ? 1 : 0
   }
@@ -6627,11 +6630,11 @@ export function createScene(initial) {
     flock.shores.length = 0
     gooseRnd = rnd
     if (!streamMouth) return
-    const [mx, my] = streamMouth
-    // the places they may be about: sand at the water's edge with room on both sides of it
-    for (let dy = -GOOSE_RANGE; dy <= GOOSE_RANGE; dy += 2) {
-      for (let dx = -GOOSE_RANGE; dx <= GOOSE_RANGE; dx += 2) {
-        if (dx * dx + dy * dy > GOOSE_RANGE * GOOSE_RANGE || gooseGround(mx + dx, my + dy) !== 1) continue
+    const [mx, my] = POND
+    // the places they may be about on land: sand at the water's edge with room on both sides of it
+    for (let dy = -POND_Y - 4; dy <= POND_Y + 4; dy += 3) {
+      for (let dx = -POND_X - 4; dx <= POND_X + 4; dx += 3) {
+        if (gooseGround(mx + dx, my + dy) !== 1) continue
         let wet = 0
         let dry = 0
         let edge = false
@@ -6641,12 +6644,17 @@ export function createScene(initial) {
           if (g === 2) { wet++; if (r === 2) edge = true }
           if (g === 1) dry++
         }
-        if (edge && wet >= 9 && dry >= 9) flock.shores.push([mx + dx, my + dy])
+        if (!edge || wet < 9 || dry < 9) continue
+        // and open: a goose that goes in among the trees is a while finding its way out
+        let trees = 0
+        for (let ty = -GOOSE_ROAM; ty <= GOOSE_ROAM; ty += 2) {
+          for (let tx = -GOOSE_ROAM; tx <= GOOSE_ROAM; tx += 2) if (isTree(matAt(mx + dx + tx, my + dy + ty))) trees++
+        }
+        if (trees < 3) flock.shores.push([mx + dx, my + dy])
       }
     }
     if (!flock.shores.length) return
-    flock.shores.sort((a, b) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my))
-    ;[flock.x, flock.y] = flock.shores[0]
+    ;[flock.x, flock.y] = flock.shores[(rnd() * flock.shores.length) | 0]
     flock.wet = false
     flock.t = 25 + rnd() * 20
     for (let i = 0; i < GOOSE_N; i++) {
@@ -6654,7 +6662,7 @@ export function createScene(initial) {
       if (!at) continue
       geese.push({
         x: at[0], y: at[1], z: heightMap[((at[1] | 0) << NSHIFT) | (at[0] | 0)], yaw: rnd() * 6.28, dark: i === 2 || i === 5,
-        act: GA_GRAZE, t: 1 + rnd() * 6, tx: at[0], ty: at[1], pace: 1, stride: rnd() * 4, bow: 0, damp: false,
+        act: GA_GRAZE, t: 1 + rnd() * 6, tx: at[0], ty: at[1], pace: 1, stride: rnd() * 4, bow: 0, damp: false, side: 1, round: 0,
       })
     }
     worldLog.info('geese', { n: geese.length, at: [flock.x, flock.y], shores: flock.shores.length })
@@ -6678,29 +6686,40 @@ export function createScene(initial) {
     g.ty = to[1]
     g.act = GA_GO
     g.pace = pace
-    g.t = 30
+    g.t = 45
+    g.side = gooseRnd() < 0.5 ? 1 : -1
+    g.round = 0
+  }
+  /** the flock is about a new place, on the water for a while before the next */
+  function flockTo(to) {
+    if (to) [flock.x, flock.y] = to
+    flock.leg = 14 + gooseRnd() * 16
   }
   /** a bang at (x, y): the geese within r of it make for the water */
   function scareGeese(x, y, r) {
-    if (!geese.length || Math.hypot(wrapDelta(x, flock.x), wrapDelta(y, flock.y)) > r + GOOSE_ROAM) return
+    const near = geese.filter((g) => Math.hypot(wrapDelta(x, g.x), wrapDelta(y, g.y)) < r)
+    if (!near.length) return
     flock.wet = true
-    flock.t = 25 + gooseRnd() * 15
-    for (const g of geese) gooseGo(g, gooseSpot(2, flock.x, flock.y, GOOSE_ROAM + 3), 2.6)
+    flock.t = 50 + gooseRnd() * 30
+    flockTo(gooseSpot(2, near[0].x, near[0].y, 16))
+    for (const g of near) gooseGo(g, gooseSpot(2, flock.x, flock.y, GOOSE_ROAM + 3), 2.6)
   }
   function stepGeese(dt) {
     if (!geese.length) return
     flock.t -= dt
     if (flock.t <= 0) {
-      // in, or out again; coming out it may be at another place along the shore
+      // in, or out again on one of the nearer shores
       flock.wet = !flock.wet
-      flock.t = flock.wet ? 35 + gooseRnd() * 30 : 45 + gooseRnd() * 40
-      if (!flock.wet) {
-        const near = flock.shores.filter(([x, y]) => Math.hypot(x - flock.x, y - flock.y) < 18)
-        ;[flock.x, flock.y] = near[(gooseRnd() * near.length) | 0]
+      flock.t = flock.wet ? 70 + gooseRnd() * 60 : 45 + gooseRnd() * 40
+      if (flock.wet) flockTo(gooseSpot(2, flock.x, flock.y, 14))
+      else {
+        const by = ([x, y]) => Math.hypot(x - flock.x, y - flock.y)
+        flockTo([...flock.shores].sort((a, b) => by(a) - by(b))[(gooseRnd() * Math.min(12, flock.shores.length)) | 0])
       }
       // not all at once: each when it has done what it was doing
       geese.forEach((g, i) => { if (g.act !== GA_GO) g.t = Math.min(g.t, 0.5 + i * 1.3 + gooseRnd() * 2) })
     }
+    if (flock.wet && (flock.leg -= dt) <= 0) flockTo(gooseSpot(2, POND[0], POND[1], POND_Y - 3)) // on, across the pond
     const manNear = onFoot && !indoors
     for (const g of geese) {
       const ground = flock.wet ? 2 : 1
@@ -6724,7 +6743,7 @@ export function createScene(initial) {
         g.pace = 1
         const far = Math.hypot(wrapDelta(g.x, flock.x), wrapDelta(g.y, flock.y)) > GOOSE_ROAM + 3
         const r = gooseRnd()
-        if (here !== ground || far) gooseGo(g, gooseSpot(ground, flock.x, flock.y, GOOSE_ROAM), 1)
+        if (here !== ground || far) gooseGo(g, gooseSpot(ground, flock.x, flock.y, GOOSE_ROAM), far && here === 2 ? 1.35 : 1)
         else if (g.act === GA_GO || r > (here === 2 ? 0.6 : 0.35)) {
           // stop for something: more rest than food at night
           const q = gooseRnd() + (lampK > 0.5 ? 0.4 : 0)
@@ -6743,17 +6762,30 @@ export function createScene(initial) {
         if (Math.hypot(dx, dy) < 0.6) g.t = 0
         else {
           const turn = wrapAngle(Math.atan2(dx, -dy) - g.yaw)
-          g.yaw = wrapAngle(g.yaw + clamp(turn, -2.4 * dt, 2.4 * dt))
-          const v = (here === 2 ? 1.7 : 1.25) * g.pace * clamp(1.3 - Math.abs(turn), 0, 1)
-          const nx = wrapPos(g.x + Math.sin(g.yaw) * v * dt)
-          const ny = wrapPos(g.y - Math.cos(g.yaw) * v * dt)
-          const next = gooseGround(nx, ny)
+          if ((g.round -= dt) <= 0) g.yaw = wrapAngle(g.yaw + clamp(turn, -2.4 * dt, 2.4 * dt))
+          const v = (here === 2 ? 1.7 : 1.25) * g.pace * (g.round > 0 ? 0.8 : clamp(1.3 - Math.abs(turn), 0, 1))
+          // straight on, or round what is in the way, keeping to the side it began with
+          let yaw = g.yaw
+          let nx = 0
+          let ny = 0
+          let next = 0
+          for (let k = 0; k < 8 && !next; k++) {
+            yaw = g.yaw + g.side * k * 0.4
+            nx = wrapPos(g.x + Math.sin(yaw) * v * dt)
+            ny = wrapPos(g.y - Math.cos(yaw) * v * dt)
+            next = gooseGround(g.x + Math.sin(yaw) * 0.8, g.y - Math.cos(yaw) * 0.8) && gooseGround(nx, ny)
+          }
           if (next) {
+            if (yaw !== g.yaw) {
+              // along it for a moment before turning back to where it was going
+              g.yaw = wrapAngle(yaw)
+              g.round = 0.7
+            }
             g.x = nx
             g.y = ny
             moving = v > 0.1
             g.stride += v * dt * 2.6
-          } else gooseGo(g, gooseSpot(ground, g.x, g.y, 7), g.pace) // a tree or a stone in the way: somewhere else
+          } else gooseGo(g, gooseSpot(ground, g.x, g.y, 7), g.pace) // shut in: somewhere else
         }
       }
       // room for one another
