@@ -630,9 +630,9 @@ const YACHT_COL = [
   // the loggia villa: its fresh apricot paint, the leaves of its creeper in two greens, the creeper's flowers
   [238, 196, 138], [66, 116, 56], [44, 86, 48], [214, 196, 246],
   // the chapel's garden: lavender, irises, the leaves of the olive in two shades, its bark, white
-  // petals, lemons, clipped box (these darken at night with the ground, as the boats' and the urns' colours do not)
+  // petals, lemons, clipped box; the cast iron of the street lamps (these darken at night with the ground, as the boats' and the urns' colours do not)
   [150, 116, 206], [92, 82, 190], [142, 160, 116], [104, 128, 88], [122, 104, 84], [242, 240, 232],
-  [246, 210, 64], [104, 166, 72],
+  [246, 210, 64], [104, 166, 72], [74, 70, 70],
   // lamps: the glass of an unlit lantern; then a lit lantern, the same in every shade and kept from
   // the night's grading. Lamps stay last: k >= YM_LAMP is what makes a material a lamp.
   [196, 206, 200], [255, 208, 128],
@@ -694,8 +694,9 @@ const YM_BARK = 75
 const YM_PETAL = 76
 const YM_LEMON = 77
 const YM_BOX = 78
-const YM_GLASS = 79
-const YM_LAMP = 80
+const YM_CAST = 79
+const YM_GLASS = 80
+const YM_LAMP = 81
 const YM_WINDOW = 8 // a boat's deckhouse windows and its open hatch: lit from inside at night
 // the glow round each kind of lamp (packed like the frame: 0xAABBGGRR)
 const LAMP_WARM_GLOW = 0xff3c96ff // 255, 150, 60
@@ -1192,18 +1193,47 @@ const PROPS = [
   }),
   lampModel(false),
 ]
-// 4: a garden lamp, a slim iron post with a glass lantern on top, 4.2 tall; LAMP_LIT is the same lamp lit
+// 4: a street lamp, a gas lamp of about 1900 in cast iron: a square pedestal with an ornament in a sunk panel
+// on each side, a slim post with rings, four scrolls under the lantern, and a six-sided lantern wider at the
+// top, with a crown, a roof and a finial. 6.6 tall, so it stands over the man. LAMP_LIT is the same lamp lit;
+// LAMPS_FINE are the two, dark and lit, in voxels half the size, for close by (LAMP_NEAR pixels a unit).
 const P_LAMP = 4
-const LAMP_TOP = 3.7 // the middle of the lantern
+const LAMP_TOP = 5.2 // the middle of the lantern
+const LAMP_NEAR = 9
+const LAMP_FINE_G = 0.1
 const LAMP_LIT = lampModel(true)
-function lampModel(lit) {
-  return propModel((box) => {
-    box(-0.2, 0.2, -0.2, 0.2, 0, 0.4, YM_IRON) // the foot
-    box(-0.1, 0.1, -0.1, 0.1, 0.4, 3.4, YM_IRON) // the post
-    // the lantern: glass panes between iron corners
-    box(-0.3, 0.3, -0.3, 0.3, 3.4, 4.0, (i, j) => (i !== 1 && j !== 1 ? YM_IRON : lit ? YM_LAMP : YM_GLASS))
-    box(-0.4, 0.4, -0.4, 0.4, 4.0, 4.2, YM_IRON) // its cap
-  })
+const LAMPS_FINE = [lampModel(false, LAMP_FINE_G), lampModel(true, LAMP_FINE_G)]
+function lampModel(lit, g = PROP_G) {
+  return monumentBuilder({ side: 0.8, back: 0.8, fore: 0.8, top: 6.6, at: (a, f, z) => lampAt(a, f, z, g, lit ? YM_LAMP : YM_GLASS) }, g).step(Infinity)
+}
+function lampAt(a, f, z, g, glass) {
+  const A = Math.max(Math.abs(a), Math.abs(f)) - 0.01
+  const B = Math.min(Math.abs(a), Math.abs(f)) - 0.01
+  const r = Math.hypot(a, f) - 0.01
+  // the pedestal: a foot, the panelled block and its cap
+  if (z < 1.4) {
+    if (z < 0.2) return A <= 0.5 ? YM_CAST : 0
+    if (z < 0.35 || (z > 1.15 && z < 1.3)) return A <= 0.4 ? YM_CAST : 0
+    const panel = B < 0.2 && z > 0.5 && z < 1.05 && !(B < 0.1 && z > 0.65 && z < 0.9)
+    return A <= (panel && g < 0.2 ? 0.2 : 0.3) ? YM_CAST : 0
+  }
+  // the post, out of a flared foot, and its rings
+  if (z < 4.0) return r <= (z < 1.8 ? 0.1 + (1.8 - z) * 0.5 : (z > 1.85 && z < 2.0) || (z > 3.75 && z < 3.9) ? 0.2 : 0.11) ? YM_CAST : 0
+  if (z < 4.6) {
+    if (r <= (z < 4.3 ? 0.11 : 0.1 + (z - 4.3) * 0.7)) return YM_CAST
+    // the scrolls: out from the post, over, and curled down at the end
+    const q = Math.hypot(A - 0.4, z - 4.22)
+    return B < 0.05 && Math.abs(q - 0.2) < 0.075 && (z > 4.15 || A > 0.45) ? YM_CAST : 0
+  }
+  // the lantern: six panes between iron bars, leaning out to the crown
+  const d = Math.max(Math.abs(f), Math.abs(a) * 0.866 + Math.abs(f) * 0.5) - 0.01
+  const th = Math.atan2(f, a) / (Math.PI / 3)
+  const bar = r * Math.abs(Math.sin((th - Math.round(th)) * (Math.PI / 3))) < 0.055
+  if (z < 5.7) return d > 0.27 + (z - 4.6) * 0.2 ? 0 : bar || z < 4.7 ? YM_CAST : glass
+  if (z < 5.8) return d <= 0.54 ? YM_CAST : 0
+  if (z < 5.9 && bar && d > 0.36 && d <= 0.54) return YM_CAST
+  if (z < 6.2) return r <= 0.42 - (z - 5.8) * 0.7 ? YM_CAST : 0
+  return r <= (z < 6.4 ? 0.15 : 0.05) ? YM_CAST : 0
 }
 // the church's pair: a marble krater in the Roman manner, planted and spilling
 const POT_KNOTS = [
@@ -3383,7 +3413,7 @@ export function createScene(initial) {
     for (let k = 0; k < NYM; k++) {
       const pale = k === YM_SAIL || k === 12 || k === 7 || k === YM_HULL
       // the chapel, the temple, the museum, the church, the library and the fountain take the light as the ground does, a little less, so they stand out from it
-      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_BOX)
+      const stone = (k >= YM_TRAV && k <= YM_BANNER) || (k >= YM_PEACH && k <= YM_PATINA) || k === YM_ASHLAR || k === YM_ASHLAR_J || (k >= YM_PAINT && k <= YM_CAST)
       let c = stone ? gradeT(YACHT_COL[k], 0.8, 0.85) : gradeT(YACHT_COL[k], 0.42, pale ? 0.22 : 0.32)
       // the fountains are lit from under the water at night
       if (k === YM_SPRAY) c = toward(c, [196, 232, 255], lampK * 0.8)
@@ -10622,14 +10652,16 @@ export function createScene(initial) {
       if (!s.alive) continue
       const x = s.x - N * Math.round((s.x - cam.x) / N)
       const y = s.y - N * Math.round((s.y - cam.y) / N)
-      const reach = s.kind === P_POT || s.kind === P_OLIVE ? 6 : 4
+      const reach = s.kind === P_POT || s.kind === P_OLIVE || s.kind === P_LAMP ? 6 : 4
       if ((x - cam.x) ** 2 + (y - cam.y) ** 2 > 780 * 780 || !onScreen(x, y, s.z, reach)) continue
       if (s.kind >= P_LAVENDER && s.kind <= P_LILY && prM < PLANT_MIN) continue
       // at night the garden lamps come on, each at its own moment, and a soft light falls on the statues
       const on = lampK > 0 && (s.kind === P_LAMP || s.kind <= 1) ? lampOn(hash8(((s.x * 8) | 0) * 7919 + ((s.y * 8) | 0))) : 0
-      const M = s.kind === P_LAMP && on > 0.4 ? LAMP_LIT : PROPS[s.kind]
-      voxBegin(x, y, s.z, s.yaw, 0, 0, PROP_G)
-      yBack = s.kind >= P_LAVENDER
+      const lamp = s.kind === P_LAMP
+      const fine = lamp && prM >= LAMP_NEAR
+      const M = fine ? LAMPS_FINE[on > 0.4 ? 1 : 0] : lamp && on > 0.4 ? LAMP_LIT : PROPS[s.kind]
+      voxBegin(x, y, s.z, s.yaw, 0, 0, fine ? LAMP_FINE_G : PROP_G)
+      yBack = lamp || s.kind >= P_LAVENDER
       rasterVox(M.A, M.F, M.Z, M.NA, M.NF, M.NZ, M.K, M.n)
       if (yX1 > yX0) {
         propBox[boxN++] = yX0
@@ -10638,7 +10670,7 @@ export function createScene(initial) {
         propBox[boxN++] = yY1
       }
       if (on > 0) {
-        if (s.kind === P_LAMP) lampGlow(x, y, s.z + LAMP_TOP, 1.9, LAMP_WARM_GLOW, 0.55 * on)
+        if (s.kind === P_LAMP) lampGlow(x, y, s.z + LAMP_TOP, 2.1, LAMP_WARM_GLOW, 0.55 * on)
         else lampGlow(x, y, s.z + 1.2, 1.7, LAMP_WARM_GLOW, 0.22 * on)
       }
     }
